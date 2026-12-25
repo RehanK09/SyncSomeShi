@@ -27,6 +27,16 @@
     "mode": "recycle",
     "undo_buffer_days": 7
   },
+  "google_photos": {
+    "enabled": false,
+    "lib_dir": "D:\\Apps\\gpmc_lib",
+    "gotohp_config": "",
+    "auth_data": "",
+    "threads": 2,
+    "settle_seconds": 3.0,
+    "use_quota": false,
+    "saver": false
+  },
   "excluded_folders": [],
   "gshots": {
     "enabled": true,
@@ -48,5 +58,17 @@
   "notifications": true,
   "pause_when_running": [],
   "wifi_ssid": "MyPhoneHotspot",
-  "control_port": 48731
+  "control_port": 48731,
+  "dashboard_port": 48732,
+  "ui": {
+    "oled_mode": false,
+    "dynamic_bg": false,
+    "dark_tray_menu": true,
+    "app_browser": "auto",
+    "ungoogled_chrome_exe": "",
+    "hotspot_wait_minutes": 2.5,
+    "hotspot_auto_off_on_internet": true,
+    "backup_dir": "D:\\Apps\\SyncSomeShi-backups",
+    "backup_keep_count": 20
+  }
 }

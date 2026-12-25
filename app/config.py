@@ -21,6 +21,7 @@ log = logging.getLogger("config")
 DEFAULTS: dict = {
     "syncthing": {
         "enabled": True,
+        "keep_alive": False,
         "exe": r"%LOCALAPPDATA%\Programs\Syncthing\syncthing.exe",
         "home": "",
         "extra_args": [],
@@ -42,8 +43,18 @@ DEFAULTS: dict = {
     "png_cleanup": {
         "enabled": False,
         "mode": "recycle",  # "recycle" or "delete"
-        "delete_immediately_on_convert": False,
+        "delete_immediately_on_convert": True,
         "max_age_days": 7,
+    },
+    "google_photos": {
+        "enabled": False,
+        "lib_dir": r"D:\Apps\gpmc_lib",
+        "gotohp_config": r"",
+        "auth_data": "",
+        "threads": 2,
+        "settle_seconds": 3.0,
+        "use_quota": False,
+        "saver": False,
     },
     "excluded_folders": [],  # list of absolute paths — sorter/converter will completely skip these
     "gshots": {
@@ -64,6 +75,18 @@ DEFAULTS: dict = {
     "pause_when_running": [],
     "wifi_ssid": "MyPhoneHotspot",
     "control_port": 48731,
+    "dashboard_port": 48732,
+    "ui": {
+        "oled_mode": False,
+        "dynamic_bg": False,
+        "dark_tray_menu": True,
+        "app_browser": "auto",
+        "ungoogled_chrome_exe": r"D:\Apps\Chrome_ungoogled-chromium_158.0.8127.88-1.1_windows_x64\chrome.exe",
+        "hotspot_wait_minutes": 2.5,
+        "hotspot_auto_off_on_internet": True,
+        "backup_dir": r"D:\Apps\SyncSomeShi-backups",
+        "backup_keep_count": 20,
+    },
 }
 
 ROUTES_README = [
@@ -76,6 +99,13 @@ ROUTES_README = [
     "             converter write the AVIF straight there - nothing is created on C: first.",
     "nvidia: key = sub-folder of the NVIDIA folder ('.' = the folder itself, '/' separators).",
     "  avif_dir = '' means next to the JXR, otherwise AVIFs for that folder go there.",
+    "google_photos_albums: reference map of 'Album Name': 'album_id' (refresh via Tools -> Fetch Album IDs).",
+    "google_photos_routes: folders backed up via gpmc when 'Google Photos Backup' is enabled.",
+    "  - source_folder: folder path to watch (supports %USERPROFILE% etc.)",
+    "  - album_id: Google Photos /album/<ID> media key or /album/<ID> URL (NOT a /share/ URL)",
+    "  - recursive: true/false (subfolders go into the same single album_id)",
+    "  - auto_create_album_from_folder: true/false (new subfolders auto-create matching albums & routes)",
+    "  - enabled: true/false",
     "Existing files are NOT moved when you edit a route; only new files follow it.",
     "Use \\\\ or / in paths. Missing folders are created automatically.",
 ]
@@ -173,7 +203,14 @@ class Routes:
         self._lock = threading.RLock()
         self._mtime = 0.0
         self._bad = False
-        self.data: dict = {"_readme": ROUTES_README, "patterns": [], "gshots": {}, "nvidia": {}}
+        self.data: dict = {
+            "_readme": ROUTES_README,
+            "patterns": [],
+            "google_photos_albums": {},
+            "google_photos_routes": [],
+            "gshots": {},
+            "nvidia": {},
+        }
         self._idx: dict[str, dict[str, str]] = {"gshots": {}, "nvidia": {}}
         self.refresh(force=True)
 
@@ -201,6 +238,8 @@ class Routes:
             self._bad = False
             raw.setdefault("_readme", ROUTES_README)
             raw.setdefault("patterns", [])
+            raw.setdefault("google_photos_albums", {})
+            raw.setdefault("google_photos_routes", [])
             raw.setdefault("gshots", {})
             raw.setdefault("nvidia", {})
             self.data = raw
@@ -253,6 +292,45 @@ class Routes:
             self.refresh()
             return [e["jxr_dir"] for e in self.data["gshots"].values()
                     if isinstance(e, dict) and e.get("jxr_dir")]
+
+    def google_photos_routes(self) -> list[dict]:
+        with self._lock:
+            self.refresh()
+            routes = self.data.get("google_photos_routes", [])
+            return copy.deepcopy(routes) if isinstance(routes, list) else []
+
+    def set_google_photos_albums(self, albums: dict[str, str]) -> None:
+        with self._lock:
+            self.refresh()
+            self.data["google_photos_albums"] = dict(albums)
+            self._save()
+
+    def has_gphotos_route_for(self, folder: str) -> bool:
+        target = os.path.normcase(os.path.abspath(resolve_path(folder)))
+        with self._lock:
+            self.refresh()
+            for r in self.data.get("google_photos_routes", []):
+                if not isinstance(r, dict):
+                    continue
+                src = (r.get("source_folder") or "").strip()
+                if src and os.path.normcase(os.path.abspath(resolve_path(src))) == target:
+                    return True
+        return False
+
+    def upsert_gphotos_route(self, entry: dict) -> None:
+        src = os.path.normcase(os.path.abspath(resolve_path(entry.get("source_folder", ""))))
+        with self._lock:
+            self.refresh()
+            routes = self.data.setdefault("google_photos_routes", [])
+            for i, r in enumerate(routes):
+                if isinstance(r, dict) and r.get("source_folder"):
+                    cur = os.path.normcase(os.path.abspath(resolve_path(r["source_folder"])))
+                    if cur == src:
+                        routes[i] = dict(entry)
+                        self._save()
+                        return
+            routes.append(dict(entry))
+            self._save()
 
 
 def setup_logging() -> None:

@@ -19,7 +19,7 @@ import time
 
 import psutil
 
-from . import names, winutil
+from . import names, stats, winutil
 from .config import DATA_DIR, Config, Routes, resolve_path
 
 TMP_PREFIX = ".ss_"
@@ -51,6 +51,10 @@ class Engine:
         self._seq = 0
         self._stop = threading.Event()
         self._stop.set()
+        self._paused = False
+        self._png_paused = False
+        self._resume_ev = threading.Event()
+        self._resume_ev.set()
         self._threads: list[threading.Thread] = []
         self._observers: list = []
         self._procs: set[subprocess.Popen] = set()
@@ -90,6 +94,7 @@ class Engine:
             if not self.running:
                 return
             self._stop.set()
+            self._resume_ev.set()
             with self._cv:
                 self._heap.clear()
                 self._meta.clear()
@@ -112,6 +117,31 @@ class Engine:
             self.running = False
             log.info("engine stopped")
 
+    def set_paused(self, paused: bool) -> None:
+        paused = bool(paused)
+        if self._paused == paused:
+            return
+        self._paused = paused
+        if paused:
+            self._resume_ev.clear()
+            log.info("Converter paused (observers still enqueueing)")
+        else:
+            self._resume_ev.set()
+            with self._cv:
+                self._cv.notify_all()
+            log.info("Converter resumed")
+            if self.running:
+                self.rescan()
+
+    def set_png_paused(self, paused: bool) -> None:
+        paused = bool(paused)
+        if self._png_paused == paused:
+            return
+        self._png_paused = paused
+        log.info("PNG Auto-Cleanup %s", "paused" if paused else "resumed")
+        if not paused and self.running and self.cfg.get("png_cleanup", "enabled", default=False):
+            self.rescan()
+
     def reconfigure(self, rescan: bool = False) -> None:
         """Apply module toggles live (rebuild watchers)."""
         with self._life:
@@ -126,7 +156,8 @@ class Engine:
             queued = len(self._meta) + len(self._inflight)
         with self._procs_lock:
             active = len(self._procs)
-        return {"running": self.running, "queued": queued, "active": active,
+        return {"running": self.running, "paused": self._paused, "png_paused": self._png_paused,
+                "queued": queued, "active": active,
                 "converted": self.converted_session, "error": self.last_error}
 
     def proc_objects(self) -> list[psutil.Process]:
@@ -189,20 +220,27 @@ class Engine:
         self._observers.clear()
 
     # ----------------------------------------------------------------- queue
-    def _wanted(self, module: str, path: str, ext: str) -> bool:
-        # Check excluded folders first (absolute path comparison)
+    def _is_excluded(self, path: str) -> bool:
         excl = [os.path.normcase(os.path.abspath(e))
                 for e in (self.cfg.get("excluded_folders") or []) if e]
-        if excl:
-            p_norm = os.path.normcase(os.path.abspath(path))
-            if any(p_norm.startswith(e + os.sep) or p_norm == e for e in excl):
-                return False
+        if not excl:
+            return False
+        p_norm = os.path.normcase(os.path.abspath(winutil.strip_lp(path)))
+        return any(p_norm.startswith(e + os.sep) or p_norm == e for e in excl)
+
+    def _wanted(self, module: str, path: str, ext: str) -> bool:
+        if self._is_excluded(path):
+            return False
         if module == "nvidia":
             return ext == ".jxr" and bool(self.cfg.get("nvidia", "enabled"))
         if not self.cfg.get("gshots", "enabled"):
             return False
         if ext == ".jxr":
             return True
+        if ext == ".png":
+            in_root = winutil.same_dir(os.path.dirname(path), resolve_path(self.cfg.get("gshots", "root")))
+            if in_root and (self.cfg.get("gshots", "sort") or self.cfg.get("png_cleanup", "enabled", default=False)):
+                return True
         if self.cfg.get("gshots", "sort") and ext in [e.lower() for e in self.cfg.get("gshots", "sort_extensions", default=[])]:
             return winutil.same_dir(os.path.dirname(path), resolve_path(self.cfg.get("gshots", "root")))
         return False
@@ -229,8 +267,15 @@ class Engine:
             self._cv.notify()
 
     def _next(self):
-        with self._cv:
-            while not self._stop.is_set():
+        while not self._stop.is_set():
+            if self._paused:
+                self._resume_ev.wait()
+                continue
+            with self._cv:
+                if self._stop.is_set():
+                    return None
+                if self._paused:
+                    continue
                 if not self._heap:
                     self._cv.wait()
                     continue
@@ -312,9 +357,57 @@ class Engine:
                 self._sorter_state = False
         return self._sorter_state or None
 
+    def _verified_avif_exists(self, stem: str, candidate_dirs: list[str]) -> bool:
+        for d in candidate_dirs:
+            if not d:
+                continue
+            cand = os.path.join(d, stem + ".avif")
+            try:
+                if winutil.exists(cand) and os.stat(winutil.lp(cand)).st_size > 0:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def _matching_jxr_done(self, stem: str, candidate_dirs: list[str]) -> bool:
+        for d in candidate_dirs:
+            if not d:
+                continue
+            cand = os.path.join(d, stem + ".jxr")
+            if winutil.exists(cand) and self._done(cand):
+                return True
+        return False
+
+    def _delete_png_now(self, png_path: str) -> bool:
+        if self._png_paused:
+            return False
+        png_cfg = self.cfg.get("png_cleanup", default={})
+        if not png_cfg.get("enabled", False):
+            return False
+        if not winutil.exists(png_path):
+            return False
+        try:
+            sz = os.stat(winutil.lp(png_path)).st_size
+        except OSError:
+            sz = 0
+        mode = str(png_cfg.get("mode", "recycle")).lower()
+        ok, err = winutil.delete_file(png_path, mode=mode, retries=5)
+        if ok:
+            verb = "moved to Recycle Bin" if mode == "recycle" else "permanently deleted"
+            stats.record_space_saved(sz)
+            stats.push_event("PNG_DEL", os.path.basename(png_path), verb)
+            log.info("PNG Cleanup: %s %s", verb, os.path.basename(png_path))
+            return True
+        stats.push_event("ERROR", os.path.basename(png_path), f"PNG delete failed: {err}", level="error")
+        log.error("PNG Cleanup FAILED for %s (%s): %s", png_path, mode, err)
+        self.last_error = f"PNG delete failed: {os.path.basename(png_path)} ({err})"
+        self.notify("PNG Delete Failed", f"{os.path.basename(png_path)}: {err}")
+        return False
+
     def _gshots(self, path: str, st: os.stat_result) -> None:
         root = resolve_path(self.cfg.get("gshots", "root"))
         avif_root = resolve_path(self.cfg.get("gshots", "avif_root")) if self.cfg.get("gshots", "avif_root") else ""
+        orig_dir = os.path.dirname(winutil.strip_lp(path))
         stem, ext = os.path.splitext(os.path.basename(path))
         ext = ext.lower()
         prefix = names.parse_prefix(stem) or stem
@@ -335,26 +428,63 @@ class Engine:
                 default_jxr_dir=os.path.join(root, folder),
                 default_avif_dir=os.path.join(avif_root, folder) if avif_root else "",
             )
-        cur = path
-        sorter = self._sorter()
-        if (sorter and route and winutil.same_dir(os.path.dirname(path), root)
-                and ext in [e.lower() for e in self.cfg.get("gshots", "sort_extensions", default=[])]):
-            dest_dir = resolve_path(route["jxr_dir"]) if route.get("jxr_dir") else os.path.join(root, names.safe_folder(prefix))
-            try:
-                cur = sorter.move_into(path, dest_dir)
-            except OSError as e:
-                log.info("cannot move %s yet (%s)", os.path.basename(path), e)
-                raise Requeue(4)
-        if ext != ".jxr":
-            return
+
+        dest_dir = resolve_path(route["jxr_dir"]) if (route and route.get("jxr_dir")) else os.path.join(root, names.safe_folder(prefix))
         if route and route.get("avif_dir"):
             avif_dir = resolve_path(route["avif_dir"])
         elif avif_root:
             avif_dir = os.path.join(avif_root, names.safe_folder(prefix)) if prefix else avif_root
         else:
+            avif_dir = dest_dir if (self.cfg.get("gshots", "sort") and winutil.same_dir(orig_dir, root)) else orig_dir
+
+        if ext == ".png":
+            # Close the race condition where .png is processed AFTER .jxr already converted
+            if self.cfg.get("png_cleanup", "enabled", default=False):
+                if (self._verified_avif_exists(stem, [avif_dir, dest_dir, orig_dir])
+                        or self._matching_jxr_done(stem, [dest_dir, orig_dir])):
+                    if self._delete_png_now(path):
+                        return
+            cur = path
+            sorter = self._sorter()
+            if (sorter and route and winutil.same_dir(orig_dir, root)
+                    and ext in [e.lower() for e in self.cfg.get("gshots", "sort_extensions", default=[])]):
+                try:
+                    cur = sorter.move_into(path, dest_dir)
+                    if cur != path:
+                        stats.push_event("MOVE", os.path.basename(path), f"-> {os.path.basename(dest_dir)}")
+                except OSError as e:
+                    log.info("cannot move %s yet (%s)", os.path.basename(path), e)
+                    raise Requeue(4)
+            # Re-check in case .jxr finished converting while .png was settling/moving
+            if self.cfg.get("png_cleanup", "enabled", default=False):
+                if (self._verified_avif_exists(stem, [avif_dir, dest_dir, orig_dir, os.path.dirname(cur)])
+                        or self._matching_jxr_done(stem, [dest_dir, orig_dir, os.path.dirname(cur)])):
+                    self._delete_png_now(cur)
+            return
+
+        cur = path
+        sorter = self._sorter()
+        if (sorter and route and winutil.same_dir(orig_dir, root)
+                and ext in [e.lower() for e in self.cfg.get("gshots", "sort_extensions", default=[])]):
+            try:
+                cur = sorter.move_into(path, dest_dir)
+                if cur != path:
+                    stats.push_event("MOVE", os.path.basename(path), f"-> {os.path.basename(dest_dir)}")
+            except OSError as e:
+                log.info("cannot move %s yet (%s)", os.path.basename(path), e)
+                raise Requeue(4)
+        if ext != ".jxr":
+            return
+        if not (route and route.get("avif_dir")) and not avif_root:
             avif_dir = os.path.dirname(cur)
-        self._convert(cur, avif_dir, os.stat(winutil.lp(cur)))
-        self._cleanup_png(cur)
+
+        avif_path = self._convert(cur, avif_dir, os.stat(winutil.lp(cur)))
+        if avif_path:
+            try:
+                if winutil.exists(avif_path) and os.stat(winutil.lp(avif_path)).st_size > 0:
+                    self._cleanup_png(cur, extra_dirs=[orig_dir, dest_dir])
+            except OSError:
+                pass
 
     def _nvidia(self, path: str, st: os.stat_result) -> None:
         root = resolve_path(self.cfg.get("nvidia", "root"))
@@ -368,12 +498,18 @@ class Engine:
             avif_dir = resolve_path(route["avif_dir"])
         else:
             avif_dir = os.path.dirname(path)
-        self._convert(path, avif_dir, st)
+        avif_path = self._convert(path, avif_dir, st)
+        if avif_path:
+            try:
+                if winutil.exists(avif_path) and os.stat(winutil.lp(avif_path)).st_size > 0:
+                    self._cleanup_png(path)
+            except OSError:
+                pass
 
     # ------------------------------------------------------------- converter
-    def _convert(self, src: str, dst_dir: str, st: os.stat_result) -> None:
+    def _convert(self, src: str, dst_dir: str, st: os.stat_result) -> str | None:
         if not self.cfg.get("converter", "enabled", default=True):
-            return
+            return None
         ghost = self.cfg.get("ghost_mode", default={})
         if ghost.get("enabled", True):
             max_cpu = float(ghost.get("max_cpu_percent", 85))
@@ -384,13 +520,23 @@ class Engine:
                 raise Requeue(cooldown)
 
         key = f"{os.path.basename(src).lower()}|{st.st_size}"
-        if self._db_has(key) or key in self.failed:
-            return
         stem = os.path.splitext(os.path.basename(src))[0]
         dst = os.path.join(dst_dir, stem + ".avif")
+        if self._db_has(key) or key in self.failed:
+            if winutil.exists(dst):
+                try:
+                    if os.stat(winutil.lp(dst)).st_size > 0:
+                        return dst
+                except OSError:
+                    pass
+            return None
         if winutil.exists(dst):
-            self._db_add(key, dst)
-            return
+            try:
+                if os.stat(winutil.lp(dst)).st_size > 0:
+                    self._db_add(key, dst)
+                    return dst
+            except OSError:
+                pass
         exe = resolve_path(self.cfg.get("converter", "exe"))
         if not os.path.isfile(exe):
             self.last_error = f"converter not found: {exe}"
@@ -398,7 +544,7 @@ class Engine:
                 self._warned_exe = True
                 log.error(self.last_error)
                 self.notify("Converter missing", exe)
-            return
+            return None
         winutil.makedirs(dst_dir)
         tmp = os.path.join(dst_dir, TMP_PREFIX + hashlib.sha1(stem.encode("utf-8")).hexdigest()[:10] + ".avif")
         winutil.remove_quiet(tmp)
@@ -423,7 +569,7 @@ class Engine:
                 self._procs.discard(p)
         if self._stop.is_set():  # we were stopped mid-conversion; leave the JXR for next time
             winutil.remove_quiet(tmp)
-            return
+            return None
         ok = p.returncode == 0 and winutil.exists(tmp) and os.stat(winutil.lp(tmp)).st_size > 0
         if not ok:
             winutil.remove_quiet(tmp)
@@ -431,62 +577,100 @@ class Engine:
             tail = (out or b"").decode("utf-8", "replace").strip()[-300:]
             self.last_error = f"convert failed: {os.path.basename(src)}"
             log.error("convert failed rc=%s%s: %s | %s", p.returncode, " (timeout)" if timed_out else "", src, tail)
-            return
+            return None
         winutil.apply_times(tmp, st)
+        try:
+            avif_size = os.stat(winutil.lp(tmp)).st_size
+        except OSError:
+            avif_size = 0
         winutil.replace(tmp, dst)
         self._db_add(key, dst)
         self.converted_session += 1
+        saved = max(0, st.st_size - avif_size)
+        stats.record_conversion(saved)
+        stats.push_event("CONVERT", os.path.basename(src), f"-> {os.path.basename(dst)} ({time.time() - t0:.1f}s)")
         with self._cv:
             self._batch += 1
         log.info("converted %s -> %s (%.1fs)", os.path.basename(src), dst_dir, time.time() - t0)
+        return dst
 
-    def _cleanup_png(self, jxr_path: str) -> None:
-        png_cfg = self.cfg.get("png_cleanup", default={})
-        if not png_cfg.get("enabled", False):
+    def _cleanup_png(self, jxr_path: str, extra_dirs: list[str] | None = None) -> None:
+        if not self.cfg.get("png_cleanup", "enabled", default=False):
             return
-        if png_cfg.get("delete_immediately_on_convert", False):
-            base, _ = os.path.splitext(jxr_path)
-            png_path = base + ".png"
+        stem = os.path.splitext(os.path.basename(jxr_path))[0]
+        candidate_dirs = [os.path.dirname(winutil.strip_lp(jxr_path))]
+        if extra_dirs:
+            candidate_dirs.extend(extra_dirs)
+        seen: set[str] = set()
+        for d in candidate_dirs:
+            if not d:
+                continue
+            nd = os.path.normcase(os.path.abspath(winutil.strip_lp(d)))
+            if nd in seen:
+                continue
+            seen.add(nd)
+            png_path = os.path.join(winutil.strip_lp(d), stem + ".png")
             if winutil.exists(png_path):
-                mode = str(png_cfg.get("mode", "recycle")).lower()
-                if mode == "recycle":
-                    winutil.send_to_recycle_bin(png_path)
-                    log.info("PNG Killer: moved %s to Recycle Bin", os.path.basename(png_path))
+                self._delete_png_now(png_path)
+
+    def clean_capture_files(self, exts: tuple[str, ...], mode: str = "delete", max_days: int | None = None) -> dict:
+        """Delete files with extensions in `exts` under C: Captures root (respecting exclusions).
+
+        Returns {"deleted": int, "failed": int, "errors": list[str]}.
+        """
+        root = resolve_path(self.cfg.get("gshots", "root"))
+        if not os.path.isdir(root):
+            return {"deleted": 0, "failed": 0, "errors": []}
+        ext_set = {e.lower() for e in exts}
+        cutoff = (time.time() - max_days * 86400) if max_days is not None else None
+        deleted = 0
+        failed = 0
+        errors: list[str] = []
+
+        for dirpath, dirs, files in os.walk(winutil.lp(root)):
+            if self._is_excluded(dirpath):
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not self._is_excluded(os.path.join(dirpath, d))]
+            for f in files:
+                if f.startswith(TMP_PREFIX):
+                    continue
+                if os.path.splitext(f)[1].lower() not in ext_set:
+                    continue
+                p = os.path.join(dirpath, f)
+                if cutoff is not None:
+                    try:
+                        if os.stat(winutil.lp(p)).st_mtime >= cutoff:
+                            continue
+                    except OSError:
+                        continue
+                try:
+                    sz = os.stat(winutil.lp(p)).st_size
+                except OSError:
+                    sz = 0
+                ok, err = winutil.delete_file(p, mode=mode, retries=4)
+                if ok:
+                    deleted += 1
+                    stats.record_space_saved(sz)
                 else:
-                    winutil.remove_quiet(png_path)
-                    log.info("PNG Killer: deleted %s", os.path.basename(png_path))
+                    failed += 1
+                    errors.append(f"{f}: {err}")
+                    log.error("Cleanup FAILED for %s (%s): %s", p, mode, err)
+
+        verb = "recycled" if mode == "recycle" else "permanently deleted"
+        if deleted or failed:
+            stats.push_event("CLEAN", f"{deleted} file(s)", f"{verb} ({', '.join(sorted(ext_set))})")
+            log.info("Capture Cleanup (%s): %s %d file(s), %d failed in %s",
+                     ", ".join(sorted(ext_set)), verb, deleted, failed, root)
+        return {"deleted": deleted, "failed": failed, "errors": errors}
 
     def clean_all_pngs(self, mode: str = "recycle", max_days: int | None = None) -> int:
         """Delete ALL PNGs from C: Captures root (and subfolders).
         mode = 'recycle' (safe, restorable) or 'delete' (permanent, no undo).
         max_days = None means ALL ages; otherwise only files older than max_days.
         """
-        root = resolve_path(self.cfg.get("gshots", "root"))
-        if not os.path.isdir(root):
-            return 0
-        cutoff = (time.time() - max_days * 86400) if max_days is not None else None
-        cleaned = 0
-        for dirpath, _, files in os.walk(winutil.lp(root)):
-            for f in files:
-                if f.lower().endswith(".png"):
-                    p = os.path.join(dirpath, f)
-                    try:
-                        if cutoff is not None:
-                            st = os.stat(winutil.lp(p))
-                            if st.st_mtime >= cutoff:
-                                continue
-                        if mode == "recycle":
-                            if winutil.send_to_recycle_bin(p):
-                                cleaned += 1
-                        else:
-                            winutil.remove_quiet(p)
-                            cleaned += 1
-                    except OSError:
-                        pass
-        verb = "recycled" if mode == "recycle" else "permanently deleted"
-        if cleaned:
-            log.info("PNG Cleanup: %s %d PNG(s) from %s", verb, cleaned, root)
-        return cleaned
+        res = self.clean_capture_files(exts=(".png",), mode=mode, max_days=max_days)
+        return res["deleted"]
 
     def clean_old_pngs(self, max_days: int | None = None) -> int:
         """Legacy wrapper — recycle PNGs older than max_age_days. Used by auto-cleanup toggle."""
@@ -544,25 +728,47 @@ class Engine:
             seen = set()
             for r in roots:
                 key = os.path.normcase(os.path.abspath(r))
-                if key in seen or not os.path.isdir(r):
+                if key in seen or not os.path.isdir(r) or self._is_excluded(r):
                     continue
                 seen.add(key)
+                png_on = bool(self.cfg.get("png_cleanup", "enabled", default=False))
+                avif_root = resolve_path(self.cfg.get("gshots", "avif_root")) if self.cfg.get("gshots", "avif_root") else ""
                 for dirpath, dirs, files in os.walk(winutil.lp(r)):
-                    dirs[:] = [d for d in dirs if not d.startswith(".")]
+                    if self._is_excluded(dirpath):
+                        dirs[:] = []
+                        continue
+                    dirs[:] = [d for d in dirs if not d.startswith(".") and not self._is_excluded(os.path.join(dirpath, d))]
                     if winutil.same_dir(dirpath, gs_root):
                         continue  # root files handled above
+                    file_set = {f.lower() for f in files}
                     for f in files:
                         if self._stop.is_set():
                             return
-                        if f.lower().endswith(".jxr"):
-                            p = os.path.join(dirpath, f)
+                        fl = f.lower()
+                        p = os.path.join(dirpath, f)
+                        if fl.endswith(".jxr"):
                             if not self._done(p):
                                 self.submit(p, "gshots", delay=0, existing=True)
                                 found += 1
+                            elif png_on:
+                                self._cleanup_png(p)
+                        elif png_on and fl.endswith(".png"):
+                            stem = os.path.splitext(f)[0]
+                            jxr_p = os.path.join(dirpath, stem + ".jxr")
+                            avif_cands = [dirpath]
+                            if avif_root:
+                                avif_cands.append(os.path.join(avif_root, os.path.basename(dirpath)))
+                            if ((stem + ".avif").lower() in file_set and self._verified_avif_exists(stem, [dirpath])) \
+                                    or self._verified_avif_exists(stem, avif_cands) \
+                                    or (winutil.exists(jxr_p) and self._done(jxr_p)):
+                                self._delete_png_now(p)
         nv_root = resolve_path(self.cfg.get("nvidia", "root"))
         if self.cfg.get("nvidia", "enabled") and os.path.isdir(nv_root):
             for dirpath, dirs, files in os.walk(winutil.lp(nv_root)):
-                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                if self._is_excluded(dirpath):
+                    dirs[:] = []
+                    continue
+                dirs[:] = [d for d in dirs if not d.startswith(".") and not self._is_excluded(os.path.join(dirpath, d))]
                 for f in files:
                     if self._stop.is_set():
                         return
@@ -592,3 +798,16 @@ class Engine:
             if self._db:
                 self._db.execute("INSERT OR REPLACE INTO done VALUES(?,?,?)", (key, avif, time.time()))
                 self._db.commit()
+
+    def forget_done_keys(self, keys: list[str]) -> int:
+        if not keys:
+            return 0
+        deleted = 0
+        with self._db_lock:
+            if self._db:
+                for k in keys:
+                    cur = self._db.execute("DELETE FROM done WHERE key=?", (k,))
+                    deleted += cur.rowcount or 0
+                    self.failed.discard(k)
+                self._db.commit()
+        return deleted

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import sys
+import time
 
 _NT = os.name == "nt"
 _EPOCH_DIFF = 116444736000000000  # 1601 -> 1970 in 100ns ticks
@@ -114,9 +116,9 @@ if _NT:
     def send_to_recycle_bin(path: str) -> bool:
         """Move a file to Windows Recycle Bin silently."""
         full_path = os.path.abspath(strip_lp(path))
-        if not os.path.exists(full_path):
+        if not os.path.exists(lp(full_path)):
             return False
-        # pFrom must be double null-terminated
+        # SHFileOperationW does not accept \\?\ paths, so pass standard path
         p_from = full_path + "\0\0"
         op = _SHFILEOPSTRUCTW(
             hwnd=None,
@@ -128,7 +130,8 @@ if _NT:
             hNameMappings=None,
             lpszProgressTitle=None,
         )
-        return _SHFileOperationW(ctypes.byref(op)) == 0
+        rc = _SHFileOperationW(ctypes.byref(op))
+        return rc == 0 and not op.fAnyOperationsAborted and not os.path.exists(lp(full_path))
 else:
     def _set_creation_time(path: str, birth_seconds: float) -> None:  # pragma: no cover
         return
@@ -141,12 +144,70 @@ else:
             return False
 
 
+def delete_file(path: str, mode: str = "recycle", retries: int = 5) -> tuple[bool, str]:
+    """Reliably remove a file (permanent delete or Recycle Bin) with short lock retries.
+
+    Returns (True, "") on success or (False, reason) if still failing after retries.
+    """
+    target = lp(path)
+    if not os.path.exists(target):
+        return False, "file not found"
+
+    mode = (mode or "recycle").strip().lower()
+    last_err = ""
+    for attempt in range(max(1, retries)):
+        if not os.path.exists(target):
+            return True, ""
+        try:
+            if mode == "delete":
+                try:
+                    os.remove(target)
+                except PermissionError:
+                    # Clear read-only attribute if set, then retry immediately
+                    try:
+                        os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+                    except OSError:
+                        pass
+                    os.remove(target)
+                if not os.path.exists(target):
+                    return True, ""
+                last_err = "file still exists after os.remove"
+            else:
+                if send_to_recycle_bin(path):
+                    return True, ""
+                last_err = "SHFileOperationW recycle failed (locked or path too long)"
+        except OSError as e:
+            last_err = str(e)
+
+        if attempt + 1 < retries:
+            time.sleep(0.15 * (2 ** attempt))
+
+    return False, last_err or "unknown delete failure"
+
+
 def apply_times(dst, st: os.stat_result) -> None:
     """Copy creation (Windows), access and modification time from stat result `st` onto dst."""
     if _NT:
         birth = getattr(st, "st_birthtime", None) or st.st_ctime
         _set_creation_time(str(dst), birth)
     os.utime(lp(dst), ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def apply_dark_tray_menu(enabled: bool = True) -> bool:
+    """Enable/disable Windows 10/11 dark mode for Win32 context menus (pystray)."""
+    if not _NT:
+        return False
+    try:
+        ux = ctypes.WinDLL("uxtheme")
+        set_mode = ux[135]  # SetPreferredAppMode(0=Default, 1=AllowDark, 2=ForceDark, 3=ForceLight)
+        set_mode.argtypes = [ctypes.c_int]
+        set_mode.restype = ctypes.c_int
+        set_mode(2 if enabled else 3)
+        flush = ux[136]  # FlushMenuThemes()
+        flush()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def open_path(p) -> None:

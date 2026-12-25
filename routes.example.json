@@ -33,5 +33,16 @@
     ".": {
       "avif_dir": ""
     }
-  }
+  },
+  "google_photos_albums": {},
+  "google_photos_routes": [
+    {
+      "name": "Screenshots",
+      "source_folder": "%USERPROFILE%\\Pictures\\ss",
+      "album_id": "",
+      "recursive": true,
+      "auto_create_album_from_folder": false,
+      "enabled": false
+    }
+  ]
 }

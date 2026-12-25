@@ -1,6 +1,7 @@
 """Start/stop Syncthing cleanly and measure its resource use."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import ssl
@@ -48,16 +49,32 @@ class Meter:
 class SyncthingCtl:
     def __init__(self, cfg: Config):
         self.cfg = cfg
+        self._last_start = 0.0
 
     def procs(self) -> list[psutil.Process]:
         out = []
         for p in psutil.process_iter(["name"]):
-            if (p.info["name"] or "").lower() in _NAMES:
-                out.append(p)
+            try:
+                if (p.info["name"] or "").lower() in _NAMES:
+                    out.append(p)
+            except psutil.Error:
+                continue
         return out
 
     def running(self) -> bool:
         return bool(self.procs())
+
+    def ensure_alive(self) -> str:
+        """Restart Syncthing cleanly if not running (debounced to prevent duplicates)."""
+        if self.running():
+            return "running"
+        now = time.monotonic()
+        if now - self._last_start < 10.0:
+            return "starting"
+        self._last_start = now
+        res = self.start()
+        log.info("Syncthing keep-alive restarted syncthing.exe")
+        return res
 
     # -- gui/api info from Syncthing's own config.xml ------------------------
     def _home(self) -> str:
@@ -95,6 +112,7 @@ class SyncthingCtl:
         cmd += list(self.cfg.get("syncthing", "extra_args", default=[]))
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=winutil.process_flags(low_priority=False))
+        self._last_start = time.monotonic()
         log.info("syncthing started")
         return "started"
 
@@ -132,3 +150,89 @@ class SyncthingCtl:
             except psutil.Error:
                 pass
         log.info("syncthing stopped")
+
+    def _api_get(self, endpoint: str, timeout: float = 0.9):
+        addr, key, tls = self._gui()
+        if not key:
+            return None
+        url = f"{'https' if tls else 'http'}://{addr}{endpoint}"
+        req = urllib.request.Request(url, headers={"X-API-Key": key})
+        ctx = ssl._create_unverified_context() if tls else None
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return None
+
+    def live_telemetry(self) -> dict:
+        """On-demand query of Syncthing devices, connection status, speeds & recent files.
+
+        Only invoked while the dashboard UI is open and visible.
+        """
+        ui = self.ui_url()
+        if not self.running():
+            return {"api_ok": False, "running": False, "ui_url": ui, "uptime": 0, "devices": [], "recent_files": []}
+
+        status = self._api_get("/rest/system/status")
+        conns = self._api_get("/rest/system/connections")
+        cfg = self._api_get("/rest/system/config")
+        events = self._api_get("/rest/events?since=0&limit=35&timeout=0")
+
+        if not isinstance(status, dict) or not isinstance(conns, dict):
+            return {"api_ok": False, "running": True, "ui_url": ui, "uptime": 0, "devices": [], "recent_files": []}
+
+        my_id = status.get("myID", "")
+        uptime = int(status.get("uptime", 0) or 0)
+        conn_map = conns.get("connections") or {}
+
+        devices: list[dict] = []
+        if isinstance(cfg, dict):
+            for dev in cfg.get("devices") or []:
+                did = dev.get("deviceID", "")
+                if not did or did == my_id:
+                    continue
+                cinfo = conn_map.get(did) or {}
+                devices.append({
+                    "id": did,
+                    "short_id": did[:7],
+                    "name": dev.get("name") or did[:7],
+                    "connected": bool(cinfo.get("connected", False)),
+                    "paused": bool(dev.get("paused", False)),
+                    "address": cinfo.get("address") or "",
+                    "type": cinfo.get("type") or "",
+                    "in_bytes": int(cinfo.get("inBytesTotal", 0) or 0),
+                    "out_bytes": int(cinfo.get("outBytesTotal", 0) or 0),
+                    "started_at": cinfo.get("startedAt") or "",
+                })
+
+        recent_files: list[dict] = []
+        if isinstance(events, list):
+            for ev in reversed(events):
+                et = ev.get("type", "")
+                if et in ("ItemStarted", "ItemFinished", "FolderCompletion"):
+                    d = ev.get("data") or {}
+                    item = d.get("item") or ""
+                    if not item and et == "FolderCompletion":
+                        continue
+                    recent_files.append({
+                        "type": et,
+                        "time": str(ev.get("time", ""))[11:19],
+                        "folder": d.get("folder") or "",
+                        "item": item,
+                        "action": d.get("action") or "",
+                        "error": d.get("error") or "",
+                    })
+                    if len(recent_files) >= 12:
+                        break
+
+        tot = conns.get("total") or {}
+        return {
+            "api_ok": True,
+            "running": True,
+            "ui_url": ui,
+            "uptime": uptime,
+            "total_in_bytes": int(tot.get("inBytesTotal", 0) or 0),
+            "total_out_bytes": int(tot.get("outBytesTotal", 0) or 0),
+            "devices": devices,
+            "recent_files": recent_files,
+        }

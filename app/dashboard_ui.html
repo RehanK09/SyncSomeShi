@@ -1,0 +1,1903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="sss-token" content="__SSS_TOKEN__">
+<title>SyncSomeShi Dashboard</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel2: #1c222b;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --muted: #8b949e;
+    --green: #2ea043;
+    --green-soft: rgba(46,160,67,.16);
+    --amber: #d29922;
+    --amber-soft: rgba(210,153,34,.16);
+    --red: #f85149;
+    --red-soft: rgba(248,81,73,.16);
+    --blue: #58a6ff;
+    --blue-soft: rgba(88,166,255,.15);
+    --purple: #bc8cff;
+    --shift-x: 0px;
+    --shift-y: 0px;
+  }
+  * {
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: #242b35 #0a0e13;
+  }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-track { background: #0a0e13; }
+  *::-webkit-scrollbar-thumb { background: #262d38; border-radius: 4px; border: 1px solid #0a0e13; }
+  *::-webkit-scrollbar-thumb:hover { background: #364050; }
+  *::-webkit-scrollbar-corner { background: #0a0e13; }
+
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px; line-height: 1.45;
+    transition: opacity .8s ease, background-color .4s ease;
+    overflow-x: hidden;
+  }
+
+  /* Pure #000000 OLED Mode (zero bright white anywhere) */
+  body.oled, body.dynamic-bg {
+    --text: #9aa4ae;
+    --muted: #606872;
+  }
+  body.oled {
+    --bg: #000000;
+    --panel: #070707;
+    --panel2: #0d0d0d;
+    --border: #191919;
+    --green: #1d6b2f;
+    --green-soft: rgba(29,107,47,.15);
+    --amber: #8c6315;
+    --amber-soft: rgba(140,99,21,.15);
+    --red: #9e332e;
+    --red-soft: rgba(158,51,46,.15);
+    --blue: #3568a3;
+    --blue-soft: rgba(53,104,163,.14);
+    --purple: #7858a6;
+  }
+  body.oled *, body.dynamic-bg * { scrollbar-color: #181818 #000000; }
+  body.oled *::-webkit-scrollbar-track, body.dynamic-bg *::-webkit-scrollbar-track { background: #000000; }
+  body.oled *::-webkit-scrollbar-thumb, body.dynamic-bg *::-webkit-scrollbar-thumb { background: #161616; border-color: #000000; }
+  body.oled .feed-box, body.oled canvas.spark,
+  body.oled input, body.oled select, body.oled textarea, body.oled .sample-list {
+    background: #000000;
+  }
+  body.oled button, body.dynamic-bg button { color: #9fa8b2; }
+  body.oled button.primary, body.dynamic-bg button.primary { background: #154f21; border-color: #1d6b2f; color: #b6c2ba; }
+  body.oled button.blue, body.dynamic-bg button.blue { background: #144178; border-color: #245594; color: #b6c2d1; }
+  body.oled button.danger, body.dynamic-bg button.danger { background: #5a1818; border-color: #8f2d2d; color: #cfb3b3; }
+  body.oled.idle-dim .shift-root { opacity: 0.35; }
+  body.oled.idle-dim .topbar, body.oled.idle-dim .tabs { opacity: 0.14; }
+
+  /* Custom non-white checkboxes */
+  input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 14px; height: 14px; min-width: 14px;
+    border-radius: 4px; border: 1px solid var(--border);
+    background: #090d12; cursor: pointer; position: relative; display: inline-block; vertical-align: middle;
+  }
+  body.oled input[type="checkbox"], body.dynamic-bg input[type="checkbox"] {
+    background: #040404; border-color: #262626;
+  }
+  input[type="checkbox"]:checked {
+    background: var(--green); border-color: #2ea043;
+  }
+  input[type="checkbox"]:checked::after {
+    content: ""; position: absolute; left: 4px; top: 1px;
+    width: 4px; height: 8px; border: solid #d2e3d6; border-width: 0 2.2px 2.2px 0;
+    transform: rotate(45deg);
+  }
+  body.oled input[type="checkbox"]:checked, body.dynamic-bg input[type="checkbox"]:checked {
+    background: #1f6b32; border-color: #2d8f46;
+  }
+  body.oled input[type="checkbox"]:checked::after, body.dynamic-bg input[type="checkbox"]:checked::after {
+    border-color: #c9d8cd;
+  }
+  .tgl.warn input[type="checkbox"]:checked {
+    background: var(--amber); border-color: #b5821c;
+  }
+
+  .shift-root {
+    min-height: 100vh;
+    transform: translate3d(var(--shift-x), var(--shift-y), 0);
+    transition: transform 7s ease-in-out, opacity .8s ease;
+  }
+
+  /* Dynamic UI: independent GPU-composited micro-drift on cards + ultra-dim optional ambient */
+  body.dynamic-bg .card, body.dynamic-bg .pill {
+    transition: transform 8s ease-in-out;
+  }
+  .dyn-bg-layer {
+    display: none; position: fixed; inset: -18%; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(circle at 24% 28%, rgba(46,160,67,.06), transparent 48%),
+      radial-gradient(circle at 76% 70%, rgba(88,166,255,.06), transparent 50%);
+    will-change: transform;
+    animation: dynDrift 40s ease-in-out infinite alternate;
+  }
+  body.dynamic-bg:not(.oled) .dyn-bg-layer { display: block; }
+  body.page-hidden .dyn-bg-layer { animation-play-state: paused; }
+  @keyframes dynDrift {
+    0%   { transform: translate3d(-3%, -2%, 0); }
+    100% { transform: translate3d(3%, 2%, 0); }
+  }
+
+  /* Global Drag & Drop Overlay */
+  #drop-overlay {
+    display: none; position: fixed; inset: 0; z-index: 90;
+    background: rgba(8,12,18,.88); border: 2px dashed var(--blue);
+    align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    pointer-events: none;
+  }
+  #drop-overlay.show { display: flex; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 18px; background: rgba(13,17,23,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border); transition: opacity .6s ease;
+  }
+  body.oled .topbar { background: rgba(0,0,0,.96); }
+  .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 15px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .pill.running { color: #3fb950; border-color: rgba(63,185,80,.4); background: var(--green-soft); }
+  .pill.game, .pill.paused { color: var(--amber); border-color: rgba(210,153,34,.45); background: var(--amber-soft); }
+  .pill.stopped, .pill.offline { color: var(--muted); }
+  .pill.err { color: var(--red); border-color: rgba(248,81,73,.45); background: var(--red-soft); }
+  .pill.dirty { color: var(--amber); border-color: var(--amber); background: var(--amber-soft); display: none; }
+  .pill.dirty.show { display: inline-flex; }
+  .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  button {
+    cursor: pointer; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel2); color: var(--text); padding: 6px 10px; font-size: 12px; font-weight: 600;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover { background: #262e3a; border-color: #484f58; }
+  body.oled button:hover { background: #141414; border-color: #2c2c2c; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #238636; border-color: #2ea043; color: #d8e6dc; }
+  button.warn { background: #7a5210; border-color: var(--amber); color: #e6d0a3; }
+  button.danger { background: #7f1d1d; border-color: #f85149; color: #e8c2c0; }
+  button.blue { background: #1f6feb; border-color: #388bfd; color: #d6e4f7; }
+  button.small { padding: 4px 8px; font-size: 11px; }
+  .tabs {
+    display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--border);
+    background: var(--panel); overflow-x: auto; transition: opacity .6s ease;
+  }
+  .tab {
+    border: 1px solid transparent; border-bottom: none; background: transparent;
+    color: var(--muted); padding: 8px 14px; border-radius: 6px 6px 0 0; font-weight: 600; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,.04); }
+  .tab.active {
+    color: var(--text); background: var(--bg); border-color: var(--border);
+    margin-bottom: -1px; padding-bottom: 9px;
+  }
+  .subtabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .subtab { padding: 5px 10px; border-radius: 6px; font-size: 12px; }
+  .subtab.active { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 16px 18px 40px; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 13px 14px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .metric-big { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+  .metric-sub { font-size: 11px; color: var(--muted); }
+  canvas.spark { width: 100%; height: 46px; display: block; margin-top: 8px; background: #0a0e13; border-radius: 6px; border: 1px solid var(--border); }
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .tgl {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel2); cursor: pointer; user-select: none; font-size: 12px; font-weight: 600;
+  }
+  .tgl.on { border-color: rgba(46,160,67,.55); background: var(--green-soft); }
+  .tgl.warn.on { border-color: rgba(210,153,34,.55); background: var(--amber-soft); }
+  .feed-box {
+    max-height: 290px; overflow-y: auto; font-family: Consolas, ui-monospace, monospace;
+    font-size: 12px; background: #0a0e13; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+  }
+  .feed-row { display: grid; grid-template-columns: 72px 88px 1fr; gap: 8px; padding: 4px 6px; border-bottom: 1px solid var(--border); align-items: baseline; }
+  .feed-row:last-child { border-bottom: none; }
+  .tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; text-align: center; }
+  .tag.CONVERT { background: var(--blue-soft); color: var(--blue); }
+  .tag.GPICS, .tag.ALBUM, .tag.RESUME { background: var(--green-soft); color: #3fb950; }
+  .tag.PNG_DEL, .tag.CLEAN, .tag.PAUSE { background: var(--amber-soft); color: var(--amber); }
+  .tag.MOVE { background: rgba(188,140,255,.16); color: var(--purple); }
+  .tag.ERROR { background: var(--red-soft); color: var(--red); }
+  .tag.SYNCTHING { background: rgba(139,148,158,.15); color: var(--text); }
+  .bar-bg { height: 6px; border-radius: 3px; background: #1c222b; overflow: hidden; margin-top: 4px; }
+  .bar-fill { height: 100%; background: var(--blue); border-radius: 3px; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    background: #0a0e13; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 5px 8px; font-size: 12px; width: 100%; font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--blue); }
+  .dirty-field { border-color: var(--amber) !important; box-shadow: 0 0 0 1px rgba(210,153,34,.35); }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; background: var(--panel2); }
+  .badge-auto { background: var(--blue-soft); color: var(--blue); font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .drop-zone {
+    border: 2px dashed var(--border); border-radius: 10px; padding: 20px; text-align: center;
+    background: var(--panel2); margin-bottom: 12px; cursor: pointer;
+  }
+  .drop-zone:hover { border-color: var(--blue); }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 60;
+    background: var(--panel2); border: 1px solid var(--border); padding: 10px 14px; border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; font-weight: 600;
+  }
+  .toast.show { display: block; }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.76); z-index: 50;
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-bg.show { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; width: min(540px, 94vw); max-height: 85vh; overflow-y: auto; }
+  .modal h2 { margin: 0 0 8px; font-size: 16px; }
+  .sample-list { max-height: 150px; overflow-y: auto; font-family: Consolas, monospace; font-size: 11px; background: #0a0e13; padding: 8px; border-radius: 6px; border: 1px solid var(--border); margin-top: 8px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="dyn-bg-layer"></div>
+
+<div id="drop-overlay">
+  <div style="font-size:20px;font-weight:700;color:var(--blue);">Drop Screenshots Here</div>
+  <div class="metric-sub">Drops open Manual Workbench to convert, rename, or route files</div>
+</div>
+
+<div class="shift-root">
+<div class="topbar">
+  <div class="brand">
+    <span>SyncSomeShi</span>
+    <span id="status-pill" class="pill stopped">● checking...</span>
+    <span id="paused-pill" class="pill paused" style="display:none;">⏸ PAUSED</span>
+    <span id="err-pill" class="pill err" style="display:none;">0 failed</span>
+    <span id="ui-conn-pill" class="pill err" style="display:none;">UI Server Stopped</span>
+    <span id="dirty-pill" class="pill dirty">● Unsaved Changes</span>
+  </div>
+  <div class="actions">
+    <label class="tgl small" id="lbl-oled" title="Pure black #000000 + pixel shift + idle dim (Press F11 for fullscreen)">
+      <input type="checkbox" id="t-oled" onchange="toggleUiFlag('oled_mode', this.checked)"> OLED
+    </label>
+    <label class="tgl small" id="lbl-dyn" title="Shifts all UI elements gently + lowers intensity for OLED protection">
+      <input type="checkbox" id="t-dyn" onchange="toggleUiFlag('dynamic_bg', this.checked)"> Dynamic UI
+    </label>
+    <button class="small" onclick="openDefaultBrowser()" title="Copy URL & open in system default browser">Default Browser</button>
+    <button id="btn-pause-all" class="warn small" onclick="toggleGlobalPause()">Pause All</button>
+    <button id="btn-daemon-toggle" class="primary small" onclick="toggleDaemon()">Start Syncing</button>
+    <button class="small" onclick="rescanNow()">Rescan</button>
+    <button class="danger small" onclick="stopUiServer()" title="Unload this web UI server cleanly from memory">Stop UI Server</button>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" data-tab="overview">Overview &amp; Live Monitor</button>
+  <button class="tab" data-tab="manual">Manual Workbench</button>
+  <button class="tab" data-tab="history">History &amp; Cache Control</button>
+  <button class="tab" data-tab="routes">Folder / Sync Routes</button>
+  <button class="tab" data-tab="gpics">Google Photos Routes</button>
+  <button class="tab" data-tab="settings">Settings &amp; Backups</button>
+</div>
+
+<div class="wrap">
+  <!-- OVERVIEW TAB -->
+  <div id="tab-overview" class="pane active">
+    <div class="grid-3">
+      <div class="card">
+        <h3><span>SyncSomeShi Daemon</span><span id="app-stat" class="metric-sub">--</span></h3>
+        <div class="metric-big" id="app-cpu-ram">0.0% CPU · 0 MB</div>
+        <div class="metric-sub" id="sys-cpu-ram">System: --</div>
+        <canvas id="spark-app" class="spark" width="320" height="46"></canvas>
+      </div>
+      <div class="card">
+        <h3>
+          <span>Syncthing <span id="b-st-paused" class="pill paused" style="display:none;">PAUSED</span></span>
+          <button id="btn-p-st" class="small" onclick="toggleModPause('syncthing')">Pause</button>
+        </h3>
+        <div class="metric-big" id="st-cpu-ram">0.0% CPU · 0 MB</div>
+        <div class="metric-sub" id="st-ka-note">Keep-Alive: --</div>
+        <canvas id="spark-st" class="spark" width="320" height="46"></canvas>
+      </div>
+      <div class="card">
+        <h3>
+          <span>Converter &amp; GPics <span id="b-cv-paused" class="pill paused" style="display:none;">PAUSED</span></span>
+          <button id="btn-p-cv" class="small" onclick="toggleModPause('converter')">Pause Conv</button>
+        </h3>
+        <div class="metric-big" id="conv-cpu-ram">0.0% CPU · 0 MB</div>
+        <div class="metric-sub" id="gp-state-line">GPics: idle</div>
+        <canvas id="spark-conv" class="spark" width="320" height="46"></canvas>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="card">
+        <h3>Pics Uploaded</h3>
+        <div class="metric-big" id="card-gpics">pics: 0 / 0 MB</div>
+        <div class="metric-sub" id="card-gpics-sub">Session: 0 uploaded · 0 skipped</div>
+      </div>
+      <div class="card">
+        <h3>Conversions Done</h3>
+        <div class="metric-big" id="card-conv">0</div>
+        <div class="metric-sub" id="card-conv-sub">Session: 0 · 0 queued</div>
+      </div>
+      <div class="card">
+        <h3>Space Saved (PNG/JXR→AVIF)</h3>
+        <div class="metric-big" id="card-saved">0 MB</div>
+        <div class="metric-sub">All-time compressed + PNGs wiped</div>
+      </div>
+      <div class="card">
+        <h3>Disk Free</h3>
+        <div id="card-disks"><div class="metric-sub">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- SYNCTHING PEERS & LIVE TRANSFER PANEL (only polled when dashboard open & visible) -->
+    <div class="card" style="margin-bottom: 14px;">
+      <h3>
+        <span>Syncthing Peers &amp; Active Transfers <span id="st-uptime" class="metric-sub" style="text-transform:none;"></span></span>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span id="st-rates" class="metric-sub" style="text-transform:none;">↓ 0 B/s · ↑ 0 B/s</span>
+          <button id="btn-st-webui" class="small" onclick="openSyncthingUi()">Open Syncthing UI</button>
+        </div>
+      </h3>
+      <div id="st-devices-grid" class="grid-3" style="margin-bottom:8px;">
+        <div class="metric-sub">Checking Syncthing peers...</div>
+      </div>
+      <div id="st-recent-files" class="metric-sub"></div>
+    </div>
+
+    <div class="card" style="margin-bottom: 14px;">
+      <h3><span>Quick Controls, Per-Module Pause &amp; Cleanup</span><span class="metric-sub">Tip: Press F11 for OLED fullscreen</span></h3>
+      <div class="toggles" style="margin-bottom:8px;">
+        <label class="tgl" id="lbl-gpics"><input type="checkbox" id="q-gpics" onchange="quickCfg(['google_photos','enabled'], this.checked)"> Google Photos Backup</label>
+        <button id="btn-p-gp" class="small" onclick="toggleModPause('gphotos')">Pause GPics</button>
+        <label class="tgl" id="lbl-png"><input type="checkbox" id="q-png" onchange="quickCfg(['png_cleanup','enabled'], this.checked)"> PNG Auto-Cleanup</label>
+        <button id="btn-p-png" class="small" onclick="toggleModPause('png_cleanup')">Pause PNGs</button>
+        <label class="tgl" id="lbl-ghost"><input type="checkbox" id="q-ghost" onchange="quickCfg(['ghost_mode','enabled'], this.checked)"> Ghost Mode</label>
+        <label class="tgl warn" id="lbl-game"><input type="checkbox" id="q-game" onchange="quickGame(this.checked)"> Game Mode</label>
+        <label class="tgl" id="lbl-ka"><input type="checkbox" id="q-ka" onchange="quickCfg(['syncthing','keep_alive'], this.checked)"> Keep Syncthing Alive</label>
+      </div>
+      <div class="toggles">
+        <button id="btn-hotspot" class="small" onclick="toggleHotspot()" title="Safely toggle Windows Mobile Hotspot (waits for connection up to configured timeout)">Hotspot: Checking...</button>
+        <button id="btn-hotspot-cancel" class="small warn" style="display:none;" onclick="cancelHotspot()">Cancel Wait</button>
+        <button class="small" onclick="confirmClean(['.png'], 'Clean PNGs (C: Captures)')">Clean PNGs</button>
+        <button class="small" onclick="confirmClean(['.avif'], 'Clean AVIFs (C: Captures)')">Clean AVIFs</button>
+        <button class="small danger" onclick="confirmClean(['.png','.avif'], 'Clean BOTH PNGs & AVIFs (C: Captures)')">Clean Both</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3><span>Live Activity Feed</span><span class="metric-sub">Pauses polling when hidden</span></h3>
+      <div class="feed-box" id="live-feed"><div class="metric-sub">Waiting for activity...</div></div>
+    </div>
+  </div>
+
+  <!-- MANUAL WORKBENCH TAB -->
+  <div id="tab-manual" class="pane">
+    <div class="drop-zone" onclick="pickManual('files')">
+      <div style="font-weight:700; margin-bottom:4px;">Drag &amp; Drop .jxr / .png / .avif files anywhere on the dashboard, or click to Browse Files</div>
+      <div class="metric-sub" style="margin-bottom:10px;">Works cleanly for 1 file, 2 files, or a whole folder batch.</div>
+      <div style="display:flex; gap:8px; justify-content:center;" onclick="event.stopPropagation()">
+        <button class="blue" onclick="pickManual('files')">Browse Files...</button>
+        <button onclick="pickManual('folder')">Browse Folder...</button>
+        <button onclick="clearManual()">Clear List</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>1. Convert Selected (JXR → AVIF)</h3>
+        <div class="field" style="margin-bottom:8px;">
+          <label>Optional Custom Output Folder (leave blank = next to each file)</label>
+          <input type="text" id="man-out-dir" placeholder="e.g. D:\(D)Games\GShots\Minecraft">
+        </div>
+        <button class="primary" onclick="manualConvert()">Convert Selected .jxr Files Now</button>
+      </div>
+
+      <div class="card">
+        <h3>2. Batch / Single Rename to Game Bar Format</h3>
+        <div class="form-grid" style="margin-bottom:8px;">
+          <div class="field">
+            <label>Pick Game from routes.json</label>
+            <select id="man-game-sel" onchange="if(this.value) document.getElementById('man-game').value=this.value;"></select>
+          </div>
+          <div class="field">
+            <label>Or Type Game / App Name</label>
+            <input type="text" id="man-game" placeholder="e.g. Minecraft">
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button onclick="manualRename(true)">Preview Rename (Dry-Run)</button>
+          <button class="blue" onclick="manualRename(false)">Apply Renames</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 14px;">
+      <div class="toolbar">
+        <h3 style="margin:0;">Selected Files (<span id="man-count">0</span>)</h3>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select id="man-reorg-scope" style="width:150px;">
+            <option value="c">Scope: C: Captures</option>
+            <option value="d">Scope: D: GShots</option>
+            <option value="both">Scope: Both C &amp; D</option>
+          </select>
+          <button onclick="manualApplyRoutes(true)">Preview Apply Routes</button>
+          <button class="warn" onclick="manualApplyRoutes(false)">Apply Routes Rules Now</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto; max-height:360px;">
+        <table id="tbl-manual">
+          <thead><tr><th><input type="checkbox" checked onchange="toggleAllManual(this.checked)"></th><th>File</th><th>Folder</th><th>Size</th><th>Detected Game</th><th>AVIF?</th><th></th></tr></thead>
+          <tbody><tr><td colspan="7" class="metric-sub">No files loaded yet. Drag &amp; drop files or use Browse Files / Browse Folder.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY & SELECTIVE LOG / CACHE CONTROL TAB -->
+  <div id="tab-history" class="pane">
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchHistMode('logs', this)">Activity &amp; Text Logs</button>
+      <button class="subtab" onclick="switchHistMode('done', this)">Converted Cache (state.db)</button>
+      <button class="subtab" onclick="switchHistMode('gpics', this)">GPics Uploaded Cache</button>
+      <button class="subtab" onclick="switchHistMode('undo', this)">Undo / Move Batches</button>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div style="display:flex; gap:8px; flex:1; max-width:560px;">
+          <input type="text" id="hist-q" placeholder="Search filename, path, or timestamp..." onkeydown="if(event.key==='Enter') refreshHistView()">
+          <select id="hist-kind" style="width:160px;" onchange="refreshHistView()">
+            <option value="all">All Actions</option>
+            <option value="convert">Conversions</option>
+            <option value="gpics">GPics Uploads</option>
+            <option value="move">File Moves</option>
+            <option value="png">PNG Deletions</option>
+            <option value="syncthing">Syncthing</option>
+            <option value="error">Errors</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="small" onclick="toggleAllHist(true)">Select All</button>
+          <button class="small" onclick="toggleAllHist(false)">Clear</button>
+          <button id="btn-undo-sel" class="small blue" style="display:none;" onclick="undoSelectedBatches()">Undo Selected</button>
+          <button class="small danger" onclick="deleteSelectedRecords()">Delete / Forget Selected</button>
+          <button class="small" onclick="exportHistoryCsv()">Export CSV</button>
+          <button class="small" onclick="refreshHistView()">Refresh</button>
+        </div>
+      </div>
+      <div class="feed-box" id="hist-list" style="max-height:540px;"></div>
+    </div>
+  </div>
+
+  <!-- SETTINGS & BACKUPS TAB (Merged: Credentials, Dashboard Settings, Backups) -->
+  <div id="tab-settings" class="pane">
+    <div class="toolbar">
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="btn-reveal" onclick="toggleReveal()">👁 Show Credentials &amp; IDs</button>
+        <span id="reveal-timer" class="metric-sub"></span>
+        <span id="auth-status-badge" class="pill">--</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button onclick="loadConfig()">Discard</button>
+        <button class="primary" onclick="saveConfig()">Save config.json (.bak)</button>
+      </div>
+    </div>
+
+    <div class="metric-sub" style="margin:6px 0 8px; font-weight:700; text-transform:uppercase;">1. Credentials &amp; Core Modules</div>
+    <div id="cfg-sections-core" class="grid-2"></div>
+
+    <div class="metric-sub" style="margin:14px 0 8px; font-weight:700; text-transform:uppercase;">2. Dashboard, Browser, Tray &amp; Hotspot Settings</div>
+    <div id="cfg-sections-ui" class="grid-2"></div>
+
+    <div class="metric-sub" style="margin:14px 0 8px; font-weight:700; text-transform:uppercase;">3. Settings Backups &amp; Change History</div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Full Settings Backup (.zip)</h3>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-bottom:10px;">
+          <label class="tgl"><input type="checkbox" id="bak-inc-changes" checked> Include config change history</label>
+          <label class="tgl"><input type="checkbox" id="bak-inc-db"> Include Google Photos dedup DB (gphotos.db)</label>
+          <label class="tgl warn"><input type="checkbox" id="bak-inc-creds"> Include credentials (auth_data) — WARNING: sensitive!</label>
+        </div>
+        <button class="primary" onclick="createBackup()">Backup All Settings &amp; Download</button>
+      </div>
+
+      <div class="card">
+        <h3>Restore Backup (.zip)</h3>
+        <div class="field" style="margin-bottom:8px;">
+          <label>Select from backups folder (<span id="bak-dir-lbl">--</span>)</label>
+          <select id="bak-select"></select>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <label>Or upload a .zip backup file</label>
+          <input type="file" id="bak-file" accept=".zip">
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="blue" onclick="previewRestore()">Preview &amp; Validate</button>
+          <button onclick="loadBackups()">Refresh List</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h3 style="margin:0;">Recent Config &amp; Routes Changes</h3>
+        <div style="display:flex; gap:8px;">
+          <button id="btn-rev-cfg" onclick="revertBak('config.json')">Revert config.json (.bak)</button>
+          <button id="btn-rev-routes" onclick="revertBak('routes.json')">Revert routes.json (.bak)</button>
+        </div>
+      </div>
+      <div id="changes-list"></div>
+    </div>
+  </div>
+
+  <!-- FOLDER / SYNC ROUTES TAB -->
+  <div id="tab-routes" class="pane">
+    <div class="toolbar">
+      <h3 style="margin:0;">Smart Grouping Patterns &amp; Folder Routes</h3>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button onclick="manualApplyRoutes(true)">Preview Apply Rules</button>
+        <button onclick="addPatternRow()">+ Add Pattern</button>
+        <button onclick="addGshotRow()">+ Add GShots Route</button>
+        <button class="primary" onclick="saveRoutes()">Save routes.json (.bak)</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <h3>Smart Filename Grouping Patterns</h3>
+      <div style="overflow-x:auto;">
+        <table id="tbl-patterns">
+          <thead><tr><th>Enabled</th><th>Contains</th><th>Starts With</th><th>Regex</th><th>Target Folder</th><th>Custom JXR Dir</th><th>Custom AVIF Dir</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="toolbar">
+        <h3 style="margin:0;">GShots Game Routes</h3>
+        <input type="text" id="gshot-filter" placeholder="Filter game name..." style="width:240px;" oninput="renderGshotsTable()">
+      </div>
+      <div style="overflow-x:auto; max-height:380px;">
+        <table id="tbl-gshots">
+          <thead><tr><th>Game / Key</th><th>JXR Dir</th><th>AVIF Dir</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h3 style="margin:0;">NVIDIA Subfolder Routes</h3>
+        <button onclick="addNvidiaRow()">+ Add NVIDIA Route</button>
+      </div>
+      <div style="overflow-x:auto; max-height:240px;">
+        <table id="tbl-nvidia">
+          <thead><tr><th>Subfolder (e.g. . or Game)</th><th>Custom AVIF Dir</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- GOOGLE PHOTOS ROUTES TAB -->
+  <div id="tab-gpics" class="pane">
+    <div class="toolbar">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button class="blue" id="btn-scan-albums" onclick="scanAlbums()">Scan Albums (gpmc)</button>
+        <button id="btn-reveal-gp" onclick="toggleReveal()">👁 Show IDs</button>
+        <span id="reveal-timer-gp" class="metric-sub"></span>
+        <span id="albums-count" class="metric-sub">0 cached albums</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button onclick="addGpicsRow()">+ Add GPics Route</button>
+        <button class="primary" onclick="saveRoutes()">Save GPics Routes (.bak)</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <h3>Google Photos Folder Routes</h3>
+      <div style="overflow-x:auto;">
+        <table id="tbl-gpics">
+          <thead>
+            <tr>
+              <th>Enabled</th>
+              <th>Name</th>
+              <th>Source Folder</th>
+              <th>Pick Album</th>
+              <th>Album ID</th>
+              <th>Copy</th>
+              <th>Recursive</th>
+              <th>Auto-Album Subfolders</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="toolbar" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Failed Uploads (<span id="failed-cnt">0</span>)</h3>
+        <div style="display:flex; gap:8px;">
+          <button class="small" onclick="loadFailed()">Refresh</button>
+          <button class="small blue" onclick="retryFailed(null)">Retry All</button>
+        </div>
+      </div>
+      <div id="failed-list"><span class="metric-sub">No failed uploads.</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Cached Google Photos Albums</h3>
+      <div id="albums-chips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- GENERAL MODAL -->
+<div id="modal-bg" class="modal-bg">
+  <div class="modal">
+    <h2 id="modal-title">Confirm</h2>
+    <div id="modal-body" style="color:var(--muted); margin:6px 0 14px;"></div>
+    <div id="modal-btns" style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const SSS_TOKEN = document.querySelector('meta[name="sss-token"]')?.content || '';
+const HIST = { app: [], st: [], conv: [] };
+let revealCreds = false;
+let revealTimer = null;
+let cfgData = null;
+let routesData = null;
+let cfgDirty = false;
+let routesDirty = false;
+let currentMode = 'stopped';
+let pauseState = { global_paused: false, modules: {} };
+let uiPrefs = { oled_mode: false, dynamic_bg: false };
+let lastStatsPayload = null;
+let gshotKeysRendered = [];
+let nvidiaKeysRendered = [];
+let stWebUrl = 'http://127.0.0.1:8384';
+let manualFiles = [];
+let histMode = 'logs';
+let histRowsRendered = [];
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function toast(msg, isErr=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = isErr ? '#8f2d2d' : '#1d6b2f';
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 3400);
+}
+
+function markDirty(which, on=true) {
+  if (which === 'cfg') cfgDirty = on;
+  if (which === 'routes') routesDirty = on;
+  document.getElementById('dirty-pill').classList.toggle('show', cfgDirty || routesDirty);
+}
+
+function fmtBytes(n) {
+  n = Math.max(0, Number(n || 0));
+  if (n < 1073741824) {
+    const mb = n / 1048576;
+    return (mb > 0 && mb < 10 ? mb.toFixed(1) : mb.toFixed(0)) + ' MB';
+  }
+  return (n / 1073741824).toFixed(1) + ' GB';
+}
+function fmtBps(bps) {
+  bps = Math.max(0, Number(bps || 0));
+  if (bps < 1024) return bps.toFixed(0) + ' B/s';
+  if (bps < 1048576) return (bps / 1024).toFixed(1) + ' KB/s';
+  return (bps / 1048576).toFixed(1) + ' MB/s';
+}
+function fmtUptime(sec) {
+  sec = Math.max(0, Number(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}h ${m}m` : (m ? `${m}m ${s}s` : `${s}s`);
+}
+
+async function api(url, opts={}) {
+  const headers = Object.assign({ 'X-SSS-Token': SSS_TOKEN }, opts.headers || {});
+  const r = await fetch(url, Object.assign({}, opts, { headers }));
+  const d = await r.json();
+  if (!r.ok && d.error) throw new Error(d.error);
+  return d;
+}
+
+function showModal(title, htmlBody, buttons) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = htmlBody;
+  const box = document.getElementById('modal-btns');
+  box.innerHTML = '';
+  buttons.forEach(b => {
+    const btn = document.createElement('button');
+    btn.textContent = b.label;
+    if (b.cls) btn.className = b.cls;
+    btn.onclick = b.onClick;
+    box.appendChild(btn);
+  });
+  document.getElementById('modal-bg').classList.add('show');
+}
+function closeModal() { document.getElementById('modal-bg').classList.remove('show'); }
+
+function pushHist(arr, val) {
+  arr.push(Number(val || 0));
+  if (arr.length > 48) arr.shift();
+}
+
+function drawSpark(id, values, color) {
+  const c = document.getElementById(id);
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!values.length) return;
+  const max = Math.max(25, ...values, 1);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((v, i) => {
+    const x = values.length === 1 ? w : (i / (values.length - 1)) * w;
+    const y = h - 4 - (Math.min(v, max) / max) * (h - 8);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  ctx.fillStyle = color.replace('1)', '0.14)');
+  ctx.fill();
+}
+
+function updateToggleState(chkId, lblId, val) {
+  const ch = document.getElementById(chkId);
+  const lb = document.getElementById(lblId);
+  if (ch) ch.checked = !!val;
+  if (lb) lb.classList.toggle('on', !!val);
+}
+
+// ---------------- OLED & DYNAMIC UI ELEMENT SHIFT ----------------
+function applyUiPrefs() {
+  document.body.classList.toggle('oled', !!uiPrefs.oled_mode);
+  document.body.classList.toggle('dynamic-bg', !!uiPrefs.dynamic_bg);
+  updateToggleState('t-oled', 'lbl-oled', uiPrefs.oled_mode);
+  updateToggleState('t-dyn', 'lbl-dyn', uiPrefs.dynamic_bg);
+  if (!uiPrefs.dynamic_bg) {
+    document.querySelectorAll('.card').forEach(el => el.style.transform = '');
+  }
+}
+
+async function toggleUiFlag(key, val) {
+  uiPrefs[key] = !!val;
+  applyUiPrefs();
+  await quickCfg(['ui', key], !!val);
+}
+
+// Pixel shift (OLED) + independent card micro-drift (Dynamic UI)
+setInterval(() => {
+  if (document.hidden) return;
+  if (uiPrefs.oled_mode) {
+    const rx = Math.round((Math.random() * 12) - 6);
+    const ry = Math.round((Math.random() * 12) - 6);
+    document.documentElement.style.setProperty('--shift-x', rx + 'px');
+    document.documentElement.style.setProperty('--shift-y', ry + 'px');
+  } else {
+    document.documentElement.style.setProperty('--shift-x', '0px');
+    document.documentElement.style.setProperty('--shift-y', '0px');
+  }
+  if (uiPrefs.dynamic_bg) {
+    document.querySelectorAll('.pane.active .card').forEach(card => {
+      const cx = (Math.random() * 10 - 5).toFixed(1);
+      const cy = (Math.random() * 8 - 4).toFixed(1);
+      card.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+    });
+  }
+}, 24000);
+
+// ---------------- STATS, HOTSPOT & SYNCTHING TELEMETRY ----------------
+function renderHotspotBtn(hs) {
+  const btn = document.getElementById('btn-hotspot');
+  const cancelBtn = document.getElementById('btn-hotspot-cancel');
+  if (!btn || !hs) return;
+  const st = hs.state || 'off';
+  cancelBtn.style.display = hs.waiting ? 'inline-block' : 'none';
+  if (st === 'on') {
+    btn.textContent = 'Hotspot: ON';
+    btn.className = 'small primary';
+  } else if (st === 'connecting') {
+    const rem = hs.remaining_sec ? ` (${hs.remaining_sec}s)` : '';
+    btn.textContent = 'Hotspot: Connecting...' + rem;
+    btn.className = 'small warn';
+  } else if (st === 'turning_off') {
+    btn.textContent = 'Hotspot: Turning Off...';
+    btn.className = 'small warn';
+  } else if (st === 'unavailable') {
+    btn.textContent = 'Hotspot: Unavailable';
+    btn.className = 'small';
+  } else {
+    btn.textContent = 'Hotspot: OFF';
+    btn.className = 'small';
+  }
+}
+
+async function toggleHotspot() {
+  try {
+    const res = await api('/api/hotspot', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'toggle'}) });
+    renderHotspotBtn(res);
+    toast(res.waiting ? `Hotspot connecting (waiting up to ${res.remaining_sec||0}s)...` : ('Hotspot: ' + (res.state||'updated')));
+  } catch (e) { toast(e.message, true); }
+}
+
+async function cancelHotspot() {
+  try {
+    const res = await api('/api/hotspot', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'cancel'}) });
+    renderHotspotBtn(res);
+    toast('Hotspot wait cancelled');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function pollStats() {
+  if (document.hidden) return;
+  try {
+    const d = await api('/api/stats');
+    document.getElementById('ui-conn-pill').style.display = 'none';
+    lastStatsPayload = d;
+    currentMode = d.mode || 'stopped';
+    pauseState = d.pause || pauseState;
+    const mods = pauseState.modules || {};
+    const fl = d.flags || {};
+
+    uiPrefs.oled_mode = !!fl.oled_mode;
+    uiPrefs.dynamic_bg = !!fl.dynamic_bg;
+    applyUiPrefs();
+    renderHotspotBtn(d.hotspot);
+
+    const pill = document.getElementById('status-pill');
+    pill.className = 'pill ' + currentMode;
+    pill.textContent = '● ' + currentMode.toUpperCase();
+
+    const gpPaused = !!pauseState.global_paused;
+    document.getElementById('paused-pill').style.display = gpPaused ? 'inline-flex' : 'none';
+    const pBtn = document.getElementById('btn-pause-all');
+    pBtn.textContent = gpPaused ? 'Resume All' : 'Pause All';
+    pBtn.className = gpPaused ? 'primary small' : 'warn small';
+
+    const failCnt = Number(d.gphotos?.failed_count || 0);
+    const errPill = document.getElementById('err-pill');
+    errPill.style.display = failCnt > 0 ? 'inline-flex' : 'none';
+    errPill.textContent = `${failCnt} failed`;
+    document.getElementById('failed-cnt').textContent = String(failCnt);
+
+    const dBtn = document.getElementById('btn-daemon-toggle');
+    dBtn.textContent = currentMode === 'running' ? 'Stop Syncing' : 'Start Syncing';
+    dBtn.className = currentMode === 'running' ? 'danger small' : 'primary small';
+
+    const app = d.app || {}, sys = d.system || {}, st = d.syncthing || {}, cv = d.converter || {}, gp = d.gphotos || {};
+    document.getElementById('app-cpu-ram').textContent = `${(app.cpu||0).toFixed(1)}% CPU · ${fmtBytes(app.rss)}`;
+    document.getElementById('app-stat').textContent = d.daemon_running ? 'active' : 'offline';
+    document.getElementById('sys-cpu-ram').textContent = `System CPU: ${(sys.cpu||0).toFixed(1)}% · RAM ${sys.ram_used_gb||0}/${sys.ram_total_gb||0} GB`;
+
+    document.getElementById('st-cpu-ram').textContent = `${(st.cpu||0).toFixed(1)}% CPU · ${fmtBytes(st.rss)}`;
+    document.getElementById('st-ka-note').textContent = `Keep-Alive: ${fl.keep_alive ? 'ON' : 'OFF'} · ${st.paused ? 'PAUSED' : (st.running ? 'running' : 'off')}`;
+    document.getElementById('b-st-paused').style.display = st.paused ? 'inline-flex' : 'none';
+    document.getElementById('btn-p-st').textContent = mods.syncthing ? 'Resume' : 'Pause';
+
+    const workersCpu = Number(cv.cpu || 0);
+    document.getElementById('conv-cpu-ram').textContent = `${workersCpu.toFixed(1)}% CPU · ${fmtBytes(cv.rss)}`;
+    document.getElementById('b-cv-paused').style.display = cv.paused ? 'inline-flex' : 'none';
+    document.getElementById('btn-p-cv').textContent = mods.converter ? 'Resume Conv' : 'Pause Conv';
+    document.getElementById('btn-p-gp').textContent = mods.gphotos ? 'Resume GPics' : 'Pause GPics';
+    document.getElementById('btn-p-png').textContent = mods.png_cleanup ? 'Resume PNGs' : 'Pause PNGs';
+
+    document.getElementById('gp-state-line').textContent = gp.paused
+      ? `GPics: PAUSED (${gp.queued||0} queued)`
+      : (gp.running ? `GPics: ${gp.queued ? gp.queued + ' queued' : 'idle'} · ${gp.uploaded||0} session`
+                    : `GPics: ${fl.google_photos ? 'waiting' : 'off'}`);
+
+    pushHist(HIST.app, sys.cpu || 0);
+    pushHist(HIST.st, st.cpu || 0);
+    pushHist(HIST.conv, workersCpu);
+    drawSpark('spark-app', HIST.app, 'rgba(88,166,255,1)');
+    drawSpark('spark-st', HIST.st, 'rgba(46,160,67,1)');
+    drawSpark('spark-conv', HIST.conv, 'rgba(188,140,255,1)');
+
+    const s = d.stats || {};
+    document.getElementById('card-gpics').textContent = `pics: ${s.gpics_count||0} / ${s.gpics_total_str||'0 MB'}`;
+    document.getElementById('card-gpics-sub').textContent = `Session: ${gp.uploaded||0} uploaded · ${gp.skipped||0} skipped`;
+    document.getElementById('card-conv').textContent = String(s.conversions_total || 0);
+    document.getElementById('card-conv-sub').textContent = `Session: ${cv.converted||0} · ${cv.queued||0} queued`;
+    document.getElementById('card-saved').textContent = s.saved_total_str || '0 MB';
+
+    document.getElementById('card-disks').innerHTML = (d.disks||[]).map(dk =>
+      `<div style="margin-bottom:5px;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;">
+          <b>${dk.drive}</b><span>${dk.free_gb} GB free / ${dk.total_gb} GB</span>
+        </div>
+        <div class="bar-bg"><div class="bar-fill" style="width:${dk.used_pct}%"></div></div>
+      </div>`
+    ).join('');
+
+    updateToggleState('q-gpics', 'lbl-gpics', fl.google_photos);
+    updateToggleState('q-ghost', 'lbl-ghost', fl.ghost_mode);
+    updateToggleState('q-game', 'lbl-game', currentMode === 'game');
+    updateToggleState('q-ka', 'lbl-ka', fl.keep_alive);
+    updateToggleState('q-png', 'lbl-png', fl.png_cleanup);
+
+    const feed = (d.feed || []).slice().reverse();
+    const feedEl = document.getElementById('live-feed');
+    if (feed.length) {
+      feedEl.innerHTML = feed.map(ev =>
+        `<div class="feed-row">
+          <span style="color:var(--muted)">${esc(ev.ts)}</span>
+          <span class="tag ${esc(ev.action)}">${esc(ev.action)}</span>
+          <span><b>${esc(ev.file)}</b> <span style="color:var(--muted)">${esc(ev.detail)}</span></span>
+        </div>`
+      ).join('');
+    }
+
+    if (document.getElementById('tab-overview').classList.contains('active')) {
+      pollSyncthingLive();
+    }
+  } catch (e) {
+    document.getElementById('ui-conn-pill').style.display = 'inline-flex';
+  }
+}
+
+async function pollSyncthingLive() {
+  if (document.hidden) return;
+  try {
+    const info = await api('/api/syncthing_live');
+    if (info.ui_url) stWebUrl = info.ui_url;
+    document.getElementById('st-uptime').textContent = info.api_ok ? `· Session ${fmtUptime(info.uptime)}` : '';
+    document.getElementById('st-rates').textContent = info.api_ok
+      ? `↓ ${fmtBps(info.total_in_bps)} (${fmtBytes(info.total_in_bytes)}) · ↑ ${fmtBps(info.total_out_bps)} (${fmtBytes(info.total_out_bytes)})`
+      : (info.running ? 'Syncthing API unavailable' : 'Syncthing stopped');
+
+    const grid = document.getElementById('st-devices-grid');
+    const devs = info.devices || [];
+    if (!info.running) {
+      grid.innerHTML = '<div class="metric-sub">Syncthing is off. Enable or start syncing to monitor peer devices.</div>';
+    } else if (!devs.length) {
+      grid.innerHTML = '<div class="metric-sub">No remote peer devices configured in Syncthing yet.</div>';
+    } else {
+      grid.innerHTML = devs.map(dv => `
+        <div class="card" style="padding:10px; background:var(--panel2);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <b>${esc(dv.name)}</b>
+            <span class="pill ${dv.connected ? 'running' : 'stopped'}">${dv.connected ? '● Connected' : '○ Disconnected'}</span>
+          </div>
+          <div class="metric-sub">↓ ${fmtBps(dv.in_bps)} (${esc(dv.in_str)}) · ↑ ${fmtBps(dv.out_bps)} (${esc(dv.out_str)})</div>
+          <div class="metric-sub">${esc(dv.type || dv.short_id)} ${dv.address ? '· ' + esc(dv.address) : ''}</div>
+        </div>`).join('');
+    }
+
+    const rfiles = info.recent_files || [];
+    document.getElementById('st-recent-files').innerHTML = rfiles.length
+      ? `<b>Active / Recent Sync Events:</b> ` + rfiles.slice(0, 4).map(f =>
+          `<span>[${esc(f.time)}] ${esc(f.action || f.type)}: <code>${esc(f.item || f.folder)}</code></span>`
+        ).join(' · ')
+      : '';
+  } catch {}
+}
+
+function openSyncthingUi() {
+  window.open(stWebUrl, '_blank');
+}
+
+document.addEventListener('visibilitychange', () => {
+  document.body.classList.toggle('page-hidden', document.hidden);
+  if (!document.hidden) pollStats();
+});
+
+// ---------------- CONTROLS ----------------
+async function openDefaultBrowser() {
+  const url = window.location.origin + '/';
+  try { await navigator.clipboard.writeText(url); } catch {}
+  try {
+    await api('/api/open_default', { method:'POST', body:'{}' });
+    toast('Copied URL & opened in default browser');
+  } catch (e) { toast('Copied URL (' + url + ')'); }
+}
+
+async function toggleDaemon() {
+  try {
+    const act = currentMode === 'running' ? 'stop' : 'start';
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action: act}) });
+    toast(act === 'start' ? 'Starting SyncSomeShi...' : 'Stopping SyncSomeShi...');
+    setTimeout(pollStats, 500);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleGlobalPause() {
+  try {
+    const next = !pauseState.global_paused;
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'pause_global', paused: next}) });
+    toast(next ? 'All modules PAUSED' : 'All modules RESUMED');
+    setTimeout(pollStats, 300);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleModPause(mod) {
+  try {
+    const next = !(pauseState.modules?.[mod]);
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'pause_module', module: mod, paused: next}) });
+    toast(`${mod} ${next ? 'PAUSED' : 'RESUMED'}`);
+    setTimeout(pollStats, 300);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function rescanNow() {
+  try {
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'rescan'}) });
+    toast('Rescan triggered');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function quickCfg(keys, value) {
+  try {
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'set_cfg', keys, value}) });
+    toast(`Updated ${keys.join('.')}: ${value}`);
+    setTimeout(pollStats, 350);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function quickGame(on) {
+  try {
+    await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action: on ? 'game-on' : 'game-off'}) });
+    toast(on ? 'Game Mode enabled' : 'Game Mode disabled');
+    setTimeout(pollStats, 350);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function confirmClean(exts, title) {
+  try {
+    const prev = await api('/api/clean_preview?exts=' + encodeURIComponent(exts.join(',')));
+    if (!prev.count) { toast(`No matching files (${exts.join(', ')}) found.`); return; }
+    const sampleHtml = (prev.samples||[]).length
+      ? `<div class="sample-list">${prev.samples.map(s => esc(s)).join('<br>')}${prev.count > prev.samples.length ? `<br>...and ${prev.count - prev.samples.length} more` : ''}</div>`
+      : '';
+    showModal(
+      title,
+      `Found <b>${prev.count}</b> file(s) (<b>${esc(prev.size_str)}</b>) in:<br><code>${esc(prev.root)}</code>${sampleHtml}`,
+      [
+        { label: 'Cancel', onClick: closeModal },
+        { label: 'Dry-Run Only', onClick: () => { closeModal(); toast(`[DRY-RUN] Would delete ${prev.count} file(s) (${prev.size_str}). Nothing deleted.`); } },
+        { label: 'Delete Now', cls: 'danger', onClick: async () => {
+          closeModal();
+          try {
+            const res = await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({action:'clean', exts, mode:'delete'}) });
+            toast(`Deleted ${res.deleted||0} file(s)` + (res.failed ? ` (${res.failed} failed)` : ''));
+            pollStats();
+          } catch (e) { toast(e.message, true); }
+        }},
+      ]
+    );
+  } catch (e) { toast(e.message, true); }
+}
+
+async function stopUiServer() {
+  try { await api('/api/shutdown', { method:'POST', body:'{}' }); } catch {}
+  document.body.innerHTML = '<div style="padding:40px;text-align:center;color:#7a828c;font-family:sans-serif;"><h2>Dashboard UI Server Stopped</h2><p>SyncSomeShi tray daemon continues running silently. You may close this window.</p></div>';
+}
+
+// ---------------- GLOBAL DRAG & DROP + MANUAL WORKBENCH ----------------
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  if (name === 'manual') populateManualGames();
+  if (name === 'history') refreshHistView();
+  if (name === 'settings') {
+    if (!cfgData) loadConfig();
+    loadChanges();
+    loadBackups();
+  }
+  if ((name === 'routes' || name === 'gpics') && !routesData) loadRoutes();
+}
+
+function hasDragFiles(e) {
+  const types = e.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types).includes('Files');
+}
+
+let dragCounter = 0;
+document.addEventListener('dragenter', e => {
+  if (hasDragFiles(e)) {
+    e.preventDefault();
+    dragCounter++;
+    document.getElementById('drop-overlay').classList.add('show');
+  }
+});
+document.addEventListener('dragleave', e => {
+  if (hasDragFiles(e)) {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) document.getElementById('drop-overlay').classList.remove('show');
+  }
+});
+document.addEventListener('dragover', e => {
+  if (hasDragFiles(e)) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }
+});
+document.addEventListener('drop', async e => {
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  dragCounter = 0;
+  document.getElementById('drop-overlay').classList.remove('show');
+  switchTab('manual');
+
+  const payload = [];
+  for (const f of files) {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!['jxr','png','avif'].includes(ext)) continue;
+    let data_b64 = null;
+    if (f.size <= 20 * 1024 * 1024) {
+      try {
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const chunks = [];
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+        }
+        data_b64 = btoa(chunks.join(''));
+      } catch {}
+    }
+    payload.push({ name: f.name, size: f.size, data_b64 });
+  }
+  if (!payload.length) { toast('Drop .jxr, .png, or .avif files', true); return; }
+  try {
+    const res = await api('/api/manual_resolve', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({items: payload}) });
+    addManualItems(res.items || []);
+    toast(`Loaded ${(res.items||[]).length} dropped file(s)`);
+  } catch (err) { toast(err.message, true); }
+});
+
+async function pickManual(mode) {
+  try {
+    const res = await api('/api/manual_pick', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({mode}) });
+    addManualItems(res.items || []);
+  } catch (e) { toast(e.message, true); }
+}
+
+function addManualItems(items) {
+  const existing = new Set(manualFiles.map(x => x.path || x.name));
+  items.forEach(it => {
+    const k = it.path || it.name;
+    if (!existing.has(k)) {
+      it.selected = !!it.resolved;
+      manualFiles.push(it);
+      existing.add(k);
+    }
+  });
+  renderManualTable();
+}
+
+function clearManual() { manualFiles = []; renderManualTable(); }
+function toggleAllManual(v) { manualFiles.forEach(m => { if (m.resolved) m.selected = v; }); renderManualTable(); }
+
+function renderManualTable() {
+  document.getElementById('man-count').textContent = String(manualFiles.length);
+  const tb = document.querySelector('#tbl-manual tbody');
+  if (!manualFiles.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="metric-sub">No files loaded yet. Drag &amp; drop files or use Browse Files / Browse Folder.</td></tr>';
+    return;
+  }
+  tb.innerHTML = manualFiles.map((m, i) => `
+    <tr>
+      <td><input type="checkbox" ${m.selected?'checked':''} ${!m.resolved?'disabled':''} onchange="manualFiles[${i}].selected=this.checked"></td>
+      <td><b>${esc(m.name)}</b> ${m.staged?'<span class="badge-auto">STAGED</span>':''}</td>
+      <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)" title="${esc(m.folder)}">${esc(m.folder)}</td>
+      <td>${esc(m.size_str)}</td>
+      <td>${esc(m.detected_game || '—')}</td>
+      <td>${m.avif_exists ? 'Yes' : 'No'}</td>
+      <td><button class="small danger" onclick="manualFiles.splice(${i},1);renderManualTable()">✕</button></td>
+    </tr>`).join('');
+}
+
+async function populateManualGames() {
+  const sel = document.getElementById('man-game-sel');
+  if (sel.options.length > 1) return;
+  try {
+    if (!routesData) {
+      const d = await api('/api/routes?reveal=0');
+      routesData = d.routes;
+    }
+    const games = new Set(Object.keys(routesData.gshots || {}));
+    (routesData.patterns || []).forEach(p => { if (p.folder) games.add(p.folder); });
+    const sorted = Array.from(games).sort((a,b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    sel.innerHTML = '<option value="">— pick from routes.json —</option>' +
+      sorted.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  } catch {}
+}
+
+function selectedManualPaths() {
+  return manualFiles.filter(m => m.selected && m.resolved && m.path).map(m => m.path);
+}
+
+async function manualConvert() {
+  const paths = selectedManualPaths();
+  if (!paths.length) { toast('Select at least 1 resolved .jxr file', true); return; }
+  const out_dir = document.getElementById('man-out-dir').value.trim();
+  try {
+    const res = await api('/api/manual_convert', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({paths, out_dir}) });
+    toast(`Queued ${res.queued||paths.length} file(s) — watch Overview Queue & Live Feed`);
+    pollStats();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function manualRename(dry_run) {
+  const paths = selectedManualPaths();
+  const game = document.getElementById('man-game').value.trim();
+  if (!paths.length) { toast('Select at least 1 file first', true); return; }
+  if (!game) { toast('Pick or type a game name first', true); return; }
+  try {
+    const res = await api('/api/manual_rename', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({paths, game, dry_run}) });
+    if (dry_run) {
+      const rows = (res.plan||[]).map(p =>
+        `<div><code>${esc(p.src_name)}</code> → <b style="color:var(--blue)">${esc(p.dst_name)}</b> <span class="metric-sub">(${esc(p.action)}${p.reason ? ': '+esc(p.reason):''})</span></div>`
+      ).join('') || 'Nothing to rename.';
+      showModal('Rename Preview (Dry-Run)', `<div class="sample-list" style="max-height:260px;">${rows}</div>`, [
+        { label: 'Close', onClick: closeModal },
+        { label: 'Apply Renames', cls: 'primary', onClick: () => { closeModal(); manualRename(false); } }
+      ]);
+    } else {
+      toast(`Renamed ${res.renamed||0} file(s), Skipped: ${res.skipped||0}`);
+      clearManual();
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function manualApplyRoutes(dry_run) {
+  const scope = document.getElementById('man-reorg-scope')?.value || 'c';
+  try {
+    const res = await api('/api/manual_apply_routes', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({scope, dry_run}) });
+    if (dry_run) {
+      const list = (res.moves||[]).map(m =>
+        `<div><b>${esc(m.file)}</b>: [${esc(m.from)}] → <span style="color:var(--blue)">[${esc(m.to)}]</span></div>`
+      ).join('') || 'Everything already matches latest routes.json rules!';
+      showModal(`Apply Routes Rules Preview (${res.count||0} moves)`, `<div class="sample-list" style="max-height:260px;">${list}</div>`, [
+        { label: 'Close', onClick: closeModal },
+        ...(res.count ? [{ label: `Move ${res.count} File(s)`, cls: 'warn', onClick: () => { closeModal(); manualApplyRoutes(false); } }] : [])
+      ]);
+    } else {
+      toast(`Moved ${res.moved||0} file(s), Errors: ${res.errors||0}`);
+      pollStats();
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- HISTORY & SELECTIVE DB / LOG CONTROL ----------------
+function switchHistMode(mode, btn) {
+  histMode = mode;
+  document.querySelectorAll('#tab-history .subtab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('hist-kind').style.display = mode === 'logs' ? '' : 'none';
+  document.getElementById('btn-undo-sel').style.display = mode === 'undo' ? '' : 'none';
+  refreshHistView();
+}
+
+async function refreshHistView() {
+  const q = document.getElementById('hist-q').value;
+  const kind = document.getElementById('hist-kind').value;
+  const box = document.getElementById('hist-list');
+  try {
+    if (histMode === 'logs') {
+      const d = await api(`/api/history?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`);
+      histRowsRendered = (d.items||[]).map((it, i) => ({
+        selId: `${it.ts} ${it.source}`, label: it.ts, tag: it.kind, text: `[${it.source}] ${it.message}`
+      }));
+    } else {
+      const d = await api(`/api/records?kind=${encodeURIComponent(histMode)}&q=${encodeURIComponent(q)}`);
+      histRowsRendered = (d.items||[]).map(it => ({
+        selId: it.id, label: it.ts || '--', tag: histMode.toUpperCase(), text: `${it.name} — ${it.detail}`
+      }));
+    }
+    box.innerHTML = histRowsRendered.map((r, i) =>
+      `<div class="feed-row" style="grid-template-columns:22px 145px 80px 1fr;">
+        <input type="checkbox" class="hist-chk" data-idx="${i}">
+        <span style="color:var(--muted)">${esc(r.label)}</span>
+        <span class="tag ${esc(String(r.tag).toUpperCase())}">${esc(r.tag)}</span>
+        <span>${esc(r.text)}</span>
+      </div>`
+    ).join('') || '<div class="metric-sub" style="padding:10px;">No matching rows.</div>';
+  } catch (e) { toast(e.message, true); }
+}
+
+function toggleAllHist(v) {
+  document.querySelectorAll('.hist-chk').forEach(c => c.checked = v);
+}
+
+function selectedHistIds() {
+  const ids = [];
+  document.querySelectorAll('.hist-chk:checked').forEach(c => {
+    const row = histRowsRendered[Number(c.dataset.idx)];
+    if (row?.selId) ids.push(row.selId);
+  });
+  return ids;
+}
+
+async function deleteSelectedRecords(subAction='delete') {
+  const ids = selectedHistIds();
+  if (!ids.length) { toast('Select at least 1 row first', true); return; }
+  const targetKind = histMode === 'logs' ? 'textlog' : histMode;
+  if (!confirm(`${subAction === 'undo' ? 'Undo' : 'Delete / forget'} ${ids.length} selected record(s)?`)) return;
+  try {
+    const res = await api('/api/records_delete', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({kind: targetKind, ids, sub_action: subAction}) });
+    toast(`Processed ${res.deleted||0} record(s)`);
+    refreshHistView();
+    pollStats();
+  } catch (e) { toast(e.message, true); }
+}
+
+function undoSelectedBatches() { deleteSelectedRecords('undo'); }
+
+function exportHistoryCsv() {
+  const q = document.getElementById('hist-q').value;
+  const kind = document.getElementById('hist-kind').value;
+  window.location.href = `/api/history?format=csv&q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&token=${encodeURIComponent(SSS_TOKEN)}`;
+}
+
+// ---------------- REVEAL / MASKING (30s auto re-mask) ----------------
+function setRevealState(on) {
+  revealCreds = !!on;
+  clearTimeout(revealTimer);
+  const label = revealCreds ? '🙈 Hide Credentials & IDs' : '👁 Show Credentials & IDs';
+  document.getElementById('btn-reveal').textContent = label;
+  document.getElementById('btn-reveal-gp').textContent = revealCreds ? '🙈 Hide IDs' : '👁 Show IDs';
+  const note = revealCreds ? 'Auto-hides in 30s' : '';
+  document.getElementById('reveal-timer').textContent = note;
+  document.getElementById('reveal-timer-gp').textContent = note;
+  if (revealCreds) {
+    revealTimer = setTimeout(() => {
+      setRevealState(false);
+      if (cfgData) loadConfig();
+      if (routesData) loadRoutes();
+      toast('Credentials & Album IDs automatically re-masked');
+    }, 30000);
+  }
+}
+
+function toggleReveal() {
+  setRevealState(!revealCreds);
+  if (cfgData || document.getElementById('tab-settings').classList.contains('active')) loadConfig();
+  if (routesData || document.getElementById('tab-gpics').classList.contains('active')) loadRoutes();
+}
+
+// ---------------- SETTINGS TAB ----------------
+async function loadConfig() {
+  try {
+    const d = await api('/api/config?reveal=' + (revealCreds ? '1' : '0'));
+    cfgData = d.config;
+    const badge = document.getElementById('auth-status-badge');
+    badge.className = 'pill ' + (d.auth_configured ? 'running' : 'stopped');
+    badge.textContent = d.auth_configured ? `Auth ready (${d.auth_hint})` : 'No credentials found';
+    renderConfigForm();
+    markDirty('cfg', false);
+  } catch (e) { toast(e.message, true); }
+}
+
+function cfgField(sec, key, label, type='text') {
+  const val = sec ? (cfgData[sec]||{})[key] : cfgData[key];
+  const id = `cfg-${sec||'root'}-${key}`;
+  if (type === 'bool') {
+    return `<label class="tgl" style="width:100%;"><input type="checkbox" id="${id}" ${val?'checked':''} onchange="onCfgEdit(this,'${sec}','${key}','bool')"> ${esc(label)}</label>`;
+  }
+  const v = Array.isArray(val) ? val.join(', ') : (val ?? '');
+  const inpType = (!revealCreds && (key === 'auth_data' || key === 'gotohp_config')) ? 'password' : (type === 'num' ? 'number' : 'text');
+  return `<div class="field"><label>${esc(label)}</label><input type="${inpType}" id="${id}" value="${esc(v)}" oninput="onCfgEdit(this,'${sec}','${key}','${type}')"></div>`;
+}
+
+function onCfgEdit(el, sec, key, type) {
+  let val = type === 'bool' ? el.checked : el.value;
+  if (type === 'num') val = Number(val);
+  if (type === 'list') val = val.split(',').map(s => s.trim()).filter(Boolean);
+  if (sec) {
+    cfgData[sec] = cfgData[sec] || {};
+    cfgData[sec][key] = val;
+  } else {
+    cfgData[key] = val;
+  }
+  el.classList.add('dirty-field');
+  markDirty('cfg', true);
+}
+
+function renderConfigForm() {
+  const br = cfgData.ui?.app_browser || 'auto';
+  const coreSections = [
+    ['Syncthing', [
+      cfgField('syncthing','enabled','Enable Syncthing','bool'),
+      cfgField('syncthing','keep_alive','Keep Syncthing Alive','bool'),
+      cfgField('syncthing','exe','Syncthing Exe Path'),
+      cfgField('syncthing','home','Syncthing Home (optional)'),
+      cfgField('syncthing','extra_args','Extra CLI Args (comma-sep)','list'),
+    ]],
+    ['Google Photos & Credentials', [
+      cfgField('google_photos','enabled','Enable Google Photos Backup','bool'),
+      cfgField('google_photos','use_quota','Count Against Quota (Pixel 8)','bool'),
+      cfgField('google_photos','saver','Storage Saver Quality','bool'),
+      cfgField('google_photos','lib_dir','gpmc Library Dir (D:\\Apps\\...)'),
+      cfgField('google_photos','gotohp_config','gotohp.config Path'),
+      cfgField('google_photos','auth_data','auth_data Override (androidId=...)'),
+      cfgField('google_photos','threads','Upload Threads','num'),
+      cfgField('google_photos','settle_seconds','Settle Delay (sec)','num'),
+    ]],
+    ['Converter & Ghost Mode', [
+      cfgField('converter','enabled','Enable JXR -> AVIF Converter','bool'),
+      cfgField('converter','low_priority','Below-Normal CPU Priority','bool'),
+      cfgField('converter','exe','Converter Exe'),
+      cfgField('converter','workers','Worker Threads','num'),
+      cfgField('converter','settle_seconds','Settle Delay (sec)','num'),
+      cfgField('ghost_mode','enabled','Enable Ghost Mode (CPU Throttle)','bool'),
+      cfgField('ghost_mode','max_cpu_percent','Max CPU %','num'),
+      cfgField('ghost_mode','cooldown_seconds','Cooldown (sec)','num'),
+    ]],
+    ['PNG Cleanup, Watch Folders & General', [
+      cfgField('png_cleanup','enabled','Enable PNG Auto-Cleanup','bool'),
+      `<div class="field"><label>PNG Delete Mode (recycle / delete)</label>
+         <select onchange="onCfgEdit(this,'png_cleanup','mode','text')">
+           <option value="recycle" ${cfgData.png_cleanup?.mode==='recycle'?'selected':''}>recycle (Recycle Bin)</option>
+           <option value="delete" ${cfgData.png_cleanup?.mode==='delete'?'selected':''}>delete (Permanent)</option>
+         </select></div>`,
+      cfgField('gshots','enabled','Watch GShots (Captures)','bool'),
+      cfgField('gshots','sort','Sort GShots into Game Folders','bool'),
+      cfgField('gshots','root','GShots Root Folder'),
+      cfgField('gshots','avif_root','GShots AVIF Output Root (optional)'),
+      cfgField('nvidia','enabled','Watch NVIDIA Folder','bool'),
+      cfgField('nvidia','root','NVIDIA Root Folder'),
+      cfgField('nvidia','avif_root','NVIDIA AVIF Root (optional)'),
+      cfgField('','scan_existing_on_start','Scan Existing Files on Start','bool'),
+      cfgField('','start_on_launch','Auto-Start Syncing on App Launch','bool'),
+      cfgField('','notifications','Tray Notifications','bool'),
+      cfgField('','wifi_ssid','Phone Hotspot SSID'),
+      cfgField('','pause_when_running','Auto Game-Mode Processes (comma-sep)','list'),
+      cfgField('','excluded_folders','Excluded Folders (comma-sep)','list'),
+    ]]
+  ];
+  const uiSections = [
+    ['Dashboard Appearance & Tray Menu', [
+      cfgField('ui','oled_mode','OLED Mode (#000000 + Pixel Shift)','bool'),
+      cfgField('ui','dynamic_bg','Dynamic UI (Element Shift + Dim Text)','bool'),
+      cfgField('ui','dark_tray_menu','Dark Tray Right-Click Menu (Windows)','bool'),
+      `<div class="field"><label>App Window Browser (Open_Dashboard.bat)</label>
+         <select onchange="onCfgEdit(this,'ui','app_browser','text')">
+           <option value="auto" ${br==='auto'?'selected':''}>Auto (Edge -> Ungoogled -> Chrome)</option>
+           <option value="ungoogled" ${br==='ungoogled'?'selected':''}>Ungoogled Chromium (Light, No Google)</option>
+           <option value="edge" ${br==='edge'?'selected':''}>Microsoft Edge (--app)</option>
+           <option value="chrome" ${br==='chrome'?'selected':''}>Google Chrome (--app)</option>
+           <option value="firefox" ${br==='firefox'?'selected':''}>Firefox (-new-window)</option>
+           <option value="default" ${br==='default'?'selected':''}>System Default Browser</option>
+         </select></div>`,
+      cfgField('ui','ungoogled_chrome_exe','Ungoogled Chromium Exe Path'),
+    ]],
+    ['Mobile Hotspot & Ports / Backups', [
+      cfgField('ui','hotspot_wait_minutes','Hotspot Wait Timeout (minutes)','num'),
+      cfgField('ui','hotspot_auto_off_on_internet','Auto-Turn Off Hotspot When Internet Connects','bool'),
+      cfgField('ui','backup_dir','Backups Folder'),
+      cfgField('ui','backup_keep_count','Keep Last N Backups','num'),
+      cfgField('','control_port','Daemon IPC Port','num'),
+      cfgField('','dashboard_port','Dashboard UI Port','num'),
+    ]]
+  ];
+  document.getElementById('cfg-sections-core').innerHTML = coreSections.map(([title, fields]) =>
+    `<div class="card"><h3>${esc(title)}</h3><div class="form-grid">${fields.join('')}</div></div>`
+  ).join('');
+  document.getElementById('cfg-sections-ui').innerHTML = uiSections.map(([title, fields]) =>
+    `<div class="card"><h3>${esc(title)}</h3><div class="form-grid">${fields.join('')}</div></div>`
+  ).join('');
+}
+
+async function saveConfig(force=false) {
+  try {
+    const res = await api('/api/config', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({config: cfgData, force}) });
+    if (res.needs_confirm) {
+      showModal('Validation Warnings (config.json)',
+        `<ul>${res.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>`,
+        [
+          { label: 'Cancel', onClick: closeModal },
+          { label: 'Save Anyway', cls: 'warn', onClick: () => { closeModal(); saveConfig(true); } }
+        ]
+      );
+      return;
+    }
+    markDirty('cfg', false);
+    loadConfig();
+    toast('Saved config.json (' + res.summary + ')');
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- ROUTES & GPICS TABS ----------------
+async function loadRoutes() {
+  try {
+    const d = await api('/api/routes?reveal=' + (revealCreds ? '1' : '0'));
+    routesData = d.routes;
+    renderPatternsTable();
+    renderGshotsTable();
+    renderNvidiaTable();
+    renderGpicsTable();
+    renderAlbumChips();
+    loadFailed();
+    markDirty('routes', false);
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderPatternsTable() {
+  const tb = document.querySelector('#tbl-patterns tbody');
+  const pats = routesData.patterns || [];
+  tb.innerHTML = pats.map((p, i) => `
+    <tr>
+      <td><input type="checkbox" ${p.enabled!==false?'checked':''} onchange="routesData.patterns[${i}].enabled=this.checked;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.contains||'')}" oninput="routesData.patterns[${i}].contains=this.value;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.starts_with||'')}" oninput="routesData.patterns[${i}].starts_with=this.value;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.regex||'')}" oninput="routesData.patterns[${i}].regex=this.value;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.folder||'')}" oninput="routesData.patterns[${i}].folder=this.value;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.jxr_dir||'')}" oninput="routesData.patterns[${i}].jxr_dir=this.value;markDirty('routes')"></td>
+      <td><input type="text" value="${esc(p.avif_dir||'')}" oninput="routesData.patterns[${i}].avif_dir=this.value;markDirty('routes')"></td>
+      <td><button class="small danger" onclick="routesData.patterns.splice(${i},1);renderPatternsTable();markDirty('routes')">✕</button></td>
+    </tr>`).join('');
+}
+
+function addPatternRow() {
+  routesData.patterns = routesData.patterns || [];
+  routesData.patterns.push({ enabled:true, contains:'', folder:'', jxr_dir:'', avif_dir:'' });
+  renderPatternsTable(); markDirty('routes');
+}
+
+function renderGshotsTable() {
+  const f = (document.getElementById('gshot-filter')?.value || '').toLowerCase();
+  const tb = document.querySelector('#tbl-gshots tbody');
+  const gs = routesData.gshots || {};
+  gshotKeysRendered = Object.keys(gs).filter(k => !f || k.toLowerCase().includes(f));
+  tb.innerHTML = gshotKeysRendered.map((k, idx) => {
+    const v = gs[k] || {};
+    return `<tr>
+      <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;"><b>${esc(k)}</b></td>
+      <td><input type="text" value="${esc(v.jxr_dir||'')}" oninput="updateGshot(${idx},'jxr_dir',this.value)"></td>
+      <td><input type="text" value="${esc(v.avif_dir||'')}" oninput="updateGshot(${idx},'avif_dir',this.value)"></td>
+      <td><button class="small danger" onclick="delGshot(${idx})">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+function updateGshot(idx, field, val) {
+  const k = gshotKeysRendered[idx]; if (!k) return;
+  routesData.gshots[k] = routesData.gshots[k] || {};
+  routesData.gshots[k][field] = val; markDirty('routes');
+}
+function delGshot(idx) {
+  const k = gshotKeysRendered[idx]; if (!k) return;
+  delete routesData.gshots[k]; renderGshotsTable(); markDirty('routes');
+}
+function addGshotRow() {
+  const k = prompt('Enter exact game / window title key:');
+  if (!k || !k.trim()) return;
+  routesData.gshots = routesData.gshots || {};
+  routesData.gshots[k.trim()] = { jxr_dir:'', avif_dir:'' };
+  renderGshotsTable(); markDirty('routes');
+}
+
+function renderNvidiaTable() {
+  const tb = document.querySelector('#tbl-nvidia tbody');
+  const nv = routesData.nvidia || {};
+  nvidiaKeysRendered = Object.keys(nv);
+  tb.innerHTML = nvidiaKeysRendered.map((k, idx) => {
+    const v = nv[k] || {};
+    return `<tr>
+      <td><b>${esc(k)}</b></td>
+      <td><input type="text" value="${esc(v.avif_dir||'')}" oninput="updateNvidia(${idx},this.value)"></td>
+      <td><button class="small danger" onclick="delNvidia(${idx})">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+function updateNvidia(idx, val) {
+  const k = nvidiaKeysRendered[idx]; if (!k) return;
+  routesData.nvidia[k] = { avif_dir: val }; markDirty('routes');
+}
+function delNvidia(idx) {
+  const k = nvidiaKeysRendered[idx]; if (!k) return;
+  delete routesData.nvidia[k]; renderNvidiaTable(); markDirty('routes');
+}
+function addNvidiaRow() {
+  const k = prompt('Enter NVIDIA subfolder (e.g. Desktop or .):');
+  if (!k || !k.trim()) return;
+  routesData.nvidia = routesData.nvidia || {};
+  routesData.nvidia[k.trim()] = { avif_dir: '' };
+  renderNvidiaTable(); markDirty('routes');
+}
+
+function albumOptionsHtml(selectedId) {
+  const al = routesData.google_photos_albums || {};
+  let opts = '<option value="">— pick album —</option>';
+  for (const [name, id] of Object.entries(al)) {
+    opts += `<option value="${esc(id)}" ${id===selectedId?'selected':''}>${esc(name)} (${esc(id)})</option>`;
+  }
+  return opts;
+}
+
+function pickAlbumForRow(i, aid) {
+  if (!aid) return;
+  const al = routesData.google_photos_albums || {};
+  const matchName = Object.keys(al).find(k => al[k] === aid) || '';
+  routesData.google_photos_routes[i].album_id = aid;
+  if (matchName) routesData.google_photos_routes[i].album_name = matchName;
+  renderGpicsTable(); markDirty('routes');
+}
+
+async function copyAlbumId(i) {
+  try {
+    const cur = routesData.google_photos_routes[i]?.album_id || '';
+    let toCopy = cur;
+    if (!revealCreds || cur.startsWith('••••••••')) {
+      const res = await api('/api/album_id_copy?idx=' + i);
+      toCopy = res.album_id || '';
+    }
+    if (!toCopy) { toast('No Album ID on this row', true); return; }
+    await navigator.clipboard.writeText(toCopy);
+    toast('Copied full Album ID to clipboard (kept hidden)');
+  } catch (e) { toast('Copy failed: ' + e.message, true); }
+}
+
+function renderGpicsTable() {
+  const tb = document.querySelector('#tbl-gpics tbody');
+  const list = routesData.google_photos_routes || [];
+  tb.innerHTML = list.map((r, i) => `
+    <tr>
+      <td><input type="checkbox" ${r.enabled!==false?'checked':''} onchange="routesData.google_photos_routes[${i}].enabled=this.checked;markDirty('routes')"></td>
+      <td>
+        <input type="text" value="${esc(r.name||'')}" oninput="routesData.google_photos_routes[${i}].name=this.value;markDirty('routes')">
+        ${r.auto_added ? '<span class="badge-auto">AUTO</span>' : ''}
+      </td>
+      <td><input type="text" value="${esc(r.source_folder||'')}" oninput="routesData.google_photos_routes[${i}].source_folder=this.value;markDirty('routes')"></td>
+      <td><select onchange="pickAlbumForRow(${i}, this.value)">${albumOptionsHtml(r.album_id||'')}</select></td>
+      <td><input type="text" value="${esc(r.album_id||'')}" ${!revealCreds?'readonly title="Click Show IDs to edit raw ID"':''} placeholder="AF1Qip..." oninput="routesData.google_photos_routes[${i}].album_id=this.value;markDirty('routes')"></td>
+      <td><button class="small" onclick="copyAlbumId(${i})">Copy</button></td>
+      <td style="text-align:center;"><input type="checkbox" ${r.recursive!==false?'checked':''} onchange="routesData.google_photos_routes[${i}].recursive=this.checked;markDirty('routes')"></td>
+      <td style="text-align:center;"><input type="checkbox" ${r.auto_create_album_from_folder?'checked':''} onchange="routesData.google_photos_routes[${i}].auto_create_album_from_folder=this.checked;markDirty('routes')"></td>
+      <td><button class="small danger" onclick="routesData.google_photos_routes.splice(${i},1);renderGpicsTable();markDirty('routes')">✕</button></td>
+    </tr>`).join('');
+}
+
+function renderAlbumChips() {
+  const al = routesData.google_photos_albums || {};
+  const entries = Object.entries(al);
+  document.getElementById('albums-count').textContent = `${entries.length} cached album(s)`;
+  document.getElementById('albums-chips').innerHTML = entries.map(([name, id]) =>
+    `<span class="pill">${esc(name)} · <code style="color:var(--blue)">${esc(id)}</code></span>`
+  ).join('') || '<span class="metric-sub">Click "Scan Albums (gpmc)" to load your Google Photos albums.</span>';
+}
+
+function addGpicsRow() {
+  routesData.google_photos_routes = routesData.google_photos_routes || [];
+  routesData.google_photos_routes.push({
+    name: 'New Backup Folder', source_folder: '', album_id: '',
+    recursive: true, auto_create_album_from_folder: false, enabled: true
+  });
+  renderGpicsTable(); markDirty('routes');
+}
+
+async function scanAlbums() {
+  const btn = document.getElementById('btn-scan-albums');
+  btn.disabled = true; btn.textContent = 'Scanning...';
+  try {
+    const res = await api('/api/scan_albums', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({reveal: revealCreds}) });
+    routesData.google_photos_albums = res.albums || {};
+    renderGpicsTable(); renderAlbumChips();
+    toast(`Found ${Object.keys(routesData.google_photos_albums).length} album(s)`);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = 'Scan Albums (gpmc)'; }
+}
+
+async function saveRoutes(force=false) {
+  try {
+    const res = await api('/api/routes', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({routes: routesData, force}) });
+    if (res.needs_confirm) {
+      showModal('Validation Warnings (routes.json)',
+        `<ul>${res.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>`,
+        [
+          { label: 'Cancel', onClick: closeModal },
+          { label: 'Save Anyway', cls: 'warn', onClick: () => { closeModal(); saveRoutes(true); } }
+        ]
+      );
+      return;
+    }
+    markDirty('routes', false);
+    toast('Saved routes.json (' + res.summary + ')');
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- FAILED UPLOADS ----------------
+async function loadFailed() {
+  try {
+    const d = await api('/api/failed');
+    const items = d.items || [];
+    document.getElementById('failed-cnt').textContent = String(items.length);
+    if (!items.length) {
+      document.getElementById('failed-list').innerHTML = '<span class="metric-sub">No failed uploads.</span>';
+      return;
+    }
+    document.getElementById('failed-list').innerHTML = `<table><thead><tr><th>File</th><th>Album</th><th>Error</th><th>Time</th><th></th></tr></thead><tbody>` +
+      items.map((it, idx) => `<tr>
+        <td><b>${esc(it.filename)}</b></td>
+        <td><code>${esc(it.album_masked||'[Library]')}</code></td>
+        <td style="color:var(--red)">${esc(it.error)}</td>
+        <td style="color:var(--muted)">${esc(it.ts)}</td>
+        <td><button class="small blue" onclick="retryFailedIdx(${idx})">Retry</button></td>
+      </tr>`).join('') + `</tbody></table>`;
+    window._failedItems = items;
+  } catch {}
+}
+function retryFailedIdx(idx) {
+  retryFailed(window._failedItems?.[idx]?.file_path || null);
+}
+async function retryFailed(fp) {
+  try {
+    const res = await api('/api/control', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'retry_failed', file_path: fp}) });
+    toast(`Re-queued ${res.retried||0} failed file(s)`);
+    setTimeout(() => { loadFailed(); pollStats(); }, 600);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- BACKUPS & RESTORE ----------------
+async function loadBackups() {
+  try {
+    const d = await api('/api/backups');
+    document.getElementById('bak-dir-lbl').textContent = d.dir || '';
+    const sel = document.getElementById('bak-select');
+    sel.innerHTML = (d.items||[]).map(it =>
+      `<option value="${esc(it.name)}">${esc(it.name)} (${esc(it.size_str)} · ${esc(it.ts)})</option>`
+    ).join('') || '<option value="">No backups found</option>';
+  } catch {}
+}
+
+async function createBackup() {
+  try {
+    const res = await api('/api/backup', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        include_changes: document.getElementById('bak-inc-changes').checked,
+        include_db: document.getElementById('bak-inc-db').checked,
+        include_credentials: document.getElementById('bak-inc-creds').checked,
+      })
+    });
+    toast('Backup created: ' + res.filename);
+    loadBackups();
+    if (res.download_url) window.location.href = res.download_url;
+  } catch (e) { toast(e.message, true); }
+}
+
+async function readSelectedBackupPayload() {
+  const fileEl = document.getElementById('bak-file');
+  if (fileEl.files && fileEl.files.length) {
+    const buf = await fileEl.files[0].arrayBuffer();
+    let bin = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return { zip_b64: btoa(bin) };
+  }
+  const sel = document.getElementById('bak-select').value;
+  if (!sel) throw new Error('Select or upload a backup .zip first');
+  return { file: sel };
+}
+
+async function previewRestore() {
+  try {
+    const payload = await readSelectedBackupPayload();
+    const prev = await api('/api/restore_preview', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(payload) });
+    const diffHtml = `
+      <div><b>Created:</b> ${esc(prev.manifest?.created_at || 'unknown')}</div>
+      <div><b>Includes Credentials:</b> ${prev.manifest?.includes_credentials ? 'Yes' : 'No (current credentials kept)'}</div>
+      <div><b>Config diff:</b> ${esc((prev.config_diff||[]).join(', ') || 'none')}</div>
+      <div><b>Routes diff:</b> ${esc((prev.routes_diff||[]).join(', ') || 'none')}</div>
+      ${prev.has_db ? '<label class="tgl" style="margin-top:8px;"><input type="checkbox" id="rst-db"> Also restore gphotos.db</label>' : ''}
+      ${prev.has_changes ? '<label class="tgl" style="margin-top:6px;"><input type="checkbox" id="rst-chg"> Also restore config change log</label>' : ''}
+      <p style="margin-top:10px;">An automatic pre-restore backup will be taken before applying.</p>`;
+    showModal('Preview Restore Backup', diffHtml, [
+      { label: 'Cancel', onClick: closeModal },
+      { label: 'Restore Now', cls: 'primary', onClick: async () => {
+        const restore_db = !!document.getElementById('rst-db')?.checked;
+        const restore_changes = !!document.getElementById('rst-chg')?.checked;
+        closeModal();
+        try {
+          const r = await api('/api/restore_apply', { method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify(Object.assign({}, payload, { restore_db, restore_changes })) });
+          toast('Restored cleanly! Pre-restore saved: ' + r.pre_restore);
+          loadConfig(); loadRoutes(); loadChanges(); loadBackups();
+        } catch (e) { toast(e.message, true); }
+      }}
+    ]);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadChanges() {
+  try {
+    const d = await api('/api/changes');
+    document.getElementById('btn-rev-cfg').disabled = !d.has_config_bak;
+    document.getElementById('btn-rev-routes').disabled = !d.has_routes_bak;
+    document.getElementById('changes-list').innerHTML = (d.changes||[]).map(c =>
+      `<div class="feed-row" style="grid-template-columns:150px 110px 1fr;">
+        <span style="color:var(--muted)">${esc(c.ts)}</span>
+        <span class="tag MOVE">${esc(c.file)}</span>
+        <span>${esc(c.summary)}</span>
+      </div>`
+    ).join('') || '<div class="metric-sub">No dashboard config changes logged yet.</div>';
+  } catch {}
+}
+
+async function revertBak(file) {
+  if (!confirm(`Restore ${file} from ${file}.bak?`)) return;
+  try {
+    await api('/api/revert', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({file}) });
+    toast(`Reverted ${file} from .bak`);
+    loadConfig(); loadRoutes(); loadChanges();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- TABS & LIFECYCLE ----------------
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+function notifyClosing() {
+  try { navigator.sendBeacon('/api/closing?token=' + encodeURIComponent(SSS_TOKEN), '{}'); } catch {}
+}
+window.addEventListener('beforeunload', notifyClosing);
+window.addEventListener('pagehide', notifyClosing);
+
+pollStats();
+setInterval(pollStats, 1800);
+setInterval(() => {
+  if (document.hidden) fetch('/api/heartbeat').catch(()=>{});
+}, 25000);
+</script>
+</body>
+</html>
