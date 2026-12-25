@@ -162,7 +162,7 @@ def _summarize_diff(old: dict, new: dict, prefix: str = "") -> list[str]:
             continue
         if isinstance(ov, dict) and isinstance(nv, dict) and len(ov) < 25 and len(nv) < 25:
             changes.extend(_summarize_diff(ov, nv, path))
-        elif "auth_data" in path or "gotohp_config" in path:
+        elif "auth_data" in path or "gotohp_config" in path or "gemini_api_key" in path:
             changes.append(f"{path} updated")
         else:
             changes.append(f"{path}")
@@ -1099,11 +1099,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             auth_resolved = load_auth_data(STATE.cfg)
             auth_ok = bool(auth_resolved)
             gp = cfg_copy.setdefault("google_photos", {})
+            ao = cfg_copy.setdefault("album_organizer", {})
             if not reveal:
                 if gp.get("auth_data"):
                     gp["auth_data"] = _MASK
                 if gp.get("gotohp_config"):
                     gp["gotohp_config"] = _MASK
+                if ao.get("gemini_api_key"):
+                    ao["gemini_api_key"] = _MASK
             self._send_json({
                 "config": cfg_copy,
                 "masked": not reveal,
@@ -1111,6 +1114,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "auth_hint": ("config.json override" if (STATE.cfg.get("google_photos", "auth_data") or "").strip()
                               else ("gotohp.config detected" if auth_ok else "no credentials detected")),
             })
+            return
+
+        if path == "/api/organizer/state":
+            STATE.touch()
+            STATE.cfg.refresh()
+            odb = None
+            try:
+                from app.album_organizer.db import OrganizerDB
+                odb = OrganizerDB()
+                org_port = int(STATE.cfg.get("album_organizer", "organizer_port", default=48733) or 48733)
+                raw_st = ipc.send(org_port, json.dumps({"action": "status"}), timeout=0.45)
+                try:
+                    worker_st = json.loads(raw_st) if raw_st else {"ok": True, "running": False, "paused": False, "status": "stopped"}
+                except Exception:
+                    worker_st = {"ok": False, "running": False, "paused": False, "status": "error"}
+                q_state = (qs.get("state") or [""])[0]
+                STATE.routes.refresh()
+                raw_albs = STATE.routes.data.get("google_photos_albums") or {}
+                cached_albums = [
+                    {"name": k, "masked_id": _mask_album_id(v)}
+                    for k, v in sorted(raw_albs.items())
+                    if v and not str(v).startswith("••••")
+                ]
+                self._send_json({
+                    "ok": True,
+                    "worker": worker_st,
+                    "counts": odb.counts_by_state(),
+                    "items": odb.list_items(state=q_state, limit=100),
+                    "conflicts": odb.list_conflicts("open"),
+                    "titles": odb.list_ai_titles("pending"),
+                    "albums": odb.list_album_inbox("pending"),
+                    "folder_mappings": odb.list_folder_summary(),
+                    "cached_albums": cached_albums,
+                    "settings": {
+                        "grace_hours": float(STATE.cfg.get("album_organizer", "grace_hours", default=2.0) or 0.0),
+                        "daily_budget": int(STATE.cfg.get("album_organizer", "daily_budget", default=200) or 200),
+                        "auto_create_missing_albums": bool(STATE.cfg.get("album_organizer", "auto_create_missing_albums", default=False)),
+                        "dry_run": bool(STATE.cfg.get("album_organizer", "dry_run", default=True)),
+                        "cleanup_enabled": bool(STATE.cfg.get("album_organizer", "cleanup_enabled", default=False)),
+                    },
+                    "dry_run": bool(STATE.cfg.get("album_organizer", "dry_run", default=True)),
+                    "cleanup_enabled": bool(STATE.cfg.get("album_organizer", "cleanup_enabled", default=False)),
+                })
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            finally:
+                if odb is not None:
+                    odb.close()
             return
 
         if path == "/api/routes":
@@ -1454,6 +1505,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     gp_new["auth_data"] = gp_old.get("auth_data", "")
                 if gp_new.get("gotohp_config") == _MASK:
                     gp_new["gotohp_config"] = gp_old.get("gotohp_config", "")
+            ao_new = merged.get("album_organizer")
+            ao_old = old_cfg.get("album_organizer", {})
+            if isinstance(ao_new, dict) and ao_new.get("gemini_api_key") == _MASK:
+                ao_new["gemini_api_key"] = ao_old.get("gemini_api_key", "")
 
             errs, warns = _validate_config(merged)
             if errs:
@@ -1473,6 +1528,142 @@ class DashboardHandler(BaseHTTPRequestHandler):
             stats.record_config_change("config.json", summary, bak_path.name)
             _daemon_ipc({"action": "reload", "rescan": True})
             self._send_json({"ok": True, "summary": summary, "warnings": warns})
+            return
+
+        if path == "/api/organizer/action":
+            act = str(body.get("action") or "").lower()
+            STATE.cfg.refresh()
+            org_port = int(STATE.cfg.get("album_organizer", "organizer_port", default=48733) or 48733)
+            try:
+                if act in ("pause", "resume", "scan", "scan_history", "run_once", "check_now", "create_album", "map_album"):
+                    ipc_payload = {
+                        "action": act,
+                        "dry_run": body.get("dry_run"),
+                        "force_now": True if act == "run_once" else bool(body.get("force_now", False)),
+                        "item_id": body.get("item_id"),
+                        "inbox_id": body.get("inbox_id"),
+                        "album_name": body.get("album_name"),
+                        "local_folder": body.get("local_folder"),
+                        "album_id": body.get("album_id"),
+                    }
+                    raw_st = ipc.send(org_port, json.dumps(ipc_payload), timeout=120.0)
+                    if raw_st:
+                        try:
+                            self._send_json(json.loads(raw_st))
+                        except Exception as je:
+                            self._send_json({"ok": False, "error": f"Invalid worker response: {je}"}, 500)
+                        return
+                    from app.album_organizer.worker import OrganizerWorker
+                    w = OrganizerWorker(cfg=STATE.cfg, routes=STATE.routes)
+                    try:
+                        if act == "scan":
+                            res = w.scan_local_media()
+                        elif act == "scan_history":
+                            res = w.scan_historical_archive()
+                        elif act == "run_once":
+                            res = w.run_once(dry_run=body.get("dry_run"), force_now=True)
+                        elif act == "check_now":
+                            res = w.check_item_now(int(body.get("item_id") or 0), dry_run=body.get("dry_run"))
+                        elif act == "create_album":
+                            res = w.create_album_for_inbox(int(body.get("inbox_id") or 0), str(body.get("album_name") or ""))
+                        elif act == "map_album":
+                            alb_name = str(body.get("album_name") or "")
+                            alb_id = str(body.get("album_id") or "")
+                            if not alb_id and alb_name:
+                                STATE.routes.refresh()
+                                alb_id = str((STATE.routes.data.get("google_photos_albums") or {}).get(alb_name) or "")
+                            res = w.map_folder_to_album(
+                                str(body.get("local_folder") or ""),
+                                alb_name,
+                                alb_id,
+                                inbox_id=int(body["inbox_id"]) if body.get("inbox_id") else None,
+                            )
+                        elif act == "pause":
+                            w.set_paused(True, "Paused from dashboard")
+                            res = w.status_dict()
+                        else:
+                            w.set_paused(False)
+                            res = w.status_dict()
+                        self._send_json(res)
+                    finally:
+                        w.db.close()
+                    return
+
+                if act == "save_settings":
+                    STATE.cfg.refresh()
+                    ao = STATE.cfg.data.setdefault("album_organizer", {})
+                    for key in ("grace_hours", "daily_budget", "auto_create_missing_albums", "dry_run", "cleanup_enabled"):
+                        if key in body:
+                            ao[key] = body[key]
+                    STATE.cfg.save()
+                    self._send_json({"ok": True, "settings": {
+                        "grace_hours": float(ao.get("grace_hours", 2.0) or 0.0),
+                        "daily_budget": int(ao.get("daily_budget", 200) or 200),
+                        "auto_create_missing_albums": bool(ao.get("auto_create_missing_albums", False)),
+                        "dry_run": bool(ao.get("dry_run", True)),
+                        "cleanup_enabled": bool(ao.get("cleanup_enabled", False)),
+                    }})
+                    return
+
+                from app.album_organizer.db import OrganizerDB
+                odb = OrganizerDB()
+                try:
+                    if act == "decide_title":
+                        nt = str(body.get("norm_title") or "")
+                        st = str(body.get("decision") or "approved")
+                        folder = str(body.get("folder") or "").strip()
+                        ok = odb.set_ai_title_decision(nt, st, folder)
+                        if ok and st == "approved" and folder and body.get("save_rule", True):
+                            cached = odb.get_ai_title(nt) or {}
+                            try:
+                                rule = json.loads(cached.get("suggested_rule_json") or "{}")
+                            except Exception:
+                                rule = {}
+                            rule["folder"] = folder
+                            rule.setdefault("enabled", True)
+                            rule.setdefault("contains", cached.get("raw_title") or folder)
+                            STATE.routes.refresh(force=True)
+                            pats = list(STATE.routes.data.get("patterns") or [])
+                            pats.append(rule)
+                            STATE.routes.data["patterns"] = pats
+                            STATE.routes._save()
+                            _daemon_ipc({"action": "reload", "rescan": False})
+                        self._send_json({"ok": ok})
+                        return
+
+                    if act == "resolve_conflict":
+                        cid = int(body.get("conflict_id") or 0)
+                        mk = str(body.get("media_key") or "")
+                        st = str(body.get("status") or "resolved")
+                        self._send_json({"ok": odb.resolve_conflict(cid, mk, st)})
+                        return
+
+                    if act == "resolve_album":
+                        aid_in = int(body.get("inbox_id") or 0)
+                        st = str(body.get("status") or "approved")
+                        alb_id = str(body.get("album_id") or "")
+                        row = odb.resolve_album_inbox(aid_in, st, alb_id)
+                        self._send_json({"ok": bool(row), "row": row})
+                        return
+
+                    if act in ("cleanup_preview", "cleanup_execute"):
+                        from app.album_organizer.worker import OrganizerWorker
+                        w = OrganizerWorker(cfg=STATE.cfg, routes=STATE.routes, db=odb)
+                        if act == "cleanup_preview":
+                            self._send_json(w.preview_cleanup())
+                        else:
+                            if not STATE.cfg.get("album_organizer", "cleanup_enabled", default=False) and not body.get("force"):
+                                self._send_json({"ok": False, "error": "Enable cleanup_enabled in Organizer Settings first"}, 400)
+                                return
+                            ids = list(body.get("item_ids") or [])
+                            dry = bool(body.get("dry_run", True))
+                            self._send_json(w.execute_cleanup(ids, dry_run=dry))
+                        return
+                finally:
+                    odb.close()
+                self._send_json({"ok": False, "error": f"Unknown organizer action: {act}"}, 400)
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
             return
 
         if path == "/api/routes":

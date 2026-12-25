@@ -135,6 +135,8 @@ class App:
         self.engine.start()
         if self.cfg.get("google_photos", "enabled", default=False):
             self.gphotos.start()
+        if self.cfg.get("album_organizer", "enabled", default=False):
+            self._bg(self._sync_organizer_process, True)
         self.mode = "running"
         if errs:
             self.notify("SyncSomeShi", "; ".join(errs))
@@ -143,8 +145,30 @@ class App:
         else:
             self.notify("SyncSomeShi", "Syncing + converting started")
 
+    def _sync_organizer_process(self, should_run: bool) -> None:
+        import subprocess
+        port = int(self.cfg.get("album_organizer", "organizer_port", default=48733) or 48733)
+        if should_run:
+            if not ipc.send(port, '{"action":"status"}', timeout=0.35):
+                py = sys.executable
+                if py.lower().endswith("python.exe"):
+                    pw = py[:-10] + "pythonw.exe"
+                    if __import__("os").path.isfile(pw):
+                        py = pw
+                try:
+                    subprocess.Popen(
+                        [py, "-m", "app.album_organizer", "--start"],
+                        cwd=str(APP_DIR),
+                        creationflags=winutil.process_flags(True),
+                    )
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Could not spawn Album Organizer: %s", e)
+        else:
+            ipc.send(port, '{"action":"quit"}', timeout=0.5)
+
     def _stop_all(self) -> None:
         try:
+            self._sync_organizer_process(False)
             self.gphotos.stop()
             self.engine.stop()
             self.st.stop()
@@ -213,6 +237,13 @@ class App:
                 self.notify("Google Photos Backup", "Enabled — paused while Game mode is active.")
             else:
                 self.notify("Google Photos Backup", "Enabled — click Start syncing to begin.")
+        elif keys == ("album_organizer", "enabled"):
+            if not new_val:
+                self._bg(self._sync_organizer_process, False)
+            elif self.mode == "running":
+                self._bg(self._sync_organizer_process, True)
+            else:
+                self.notify("Album Organizer", "Enabled — starts automatically with SyncSomeShi.")
         elif self.mode == "running":
             if keys[0] == "syncthing":
                 self._bg(self._sync_syncthing_live)
@@ -730,6 +761,8 @@ class App:
                   enabled=chk("png_cleanup", "enabled")),
                 I("Google Photos Backup", lambda icon, item: self.toggle_cfg("google_photos", "enabled"),
                   checked=chk("google_photos", "enabled")),
+                I("Album Organizer (Phone Uploads)", lambda icon, item: self.toggle_cfg("album_organizer", "enabled"),
+                  checked=chk("album_organizer", "enabled")),
             )),
             I("Tools", M(
                 I("Scan existing files now", lambda icon, item: (

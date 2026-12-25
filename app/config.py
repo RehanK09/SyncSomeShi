@@ -87,6 +87,22 @@ DEFAULTS: dict = {
         "backup_dir": r"D:\Apps\SyncSomeShi-backups",
         "backup_keep_count": 20,
     },
+    "album_organizer": {
+        "enabled": False,
+        "dry_run": True,
+        "cleanup_enabled": False,
+        "grace_hours": 2.0,
+        "backoff_hours": [2.0, 6.0, 12.0, 24.0, 48.0, 168.0],
+        "historical_interval_sec": 60,
+        "daily_budget": 200,
+        "ai_daily_budget": 30,
+        "gemini_api_key": "",
+        "gemini_model": "gemini-2.5-flash-lite",
+        "active_hours_start": None,
+        "active_hours_end": None,
+        "organizer_port": 48733,
+        "seed_image_path": r"%USERPROFILE%\Pictures\Screenshots\Screenshot 2026-12-26 005344.png",
+    },
 }
 
 ROUTES_README = [

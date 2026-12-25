@@ -299,6 +299,7 @@
   <button class="tab" data-tab="history">History &amp; Cache Control</button>
   <button class="tab" data-tab="routes">Folder / Sync Routes</button>
   <button class="tab" data-tab="gpics">Google Photos Routes</button>
+  <button class="tab" data-tab="organizer">Album Organizer</button>
   <button class="tab" data-tab="settings">Settings &amp; Backups</button>
 </div>
 
@@ -655,6 +656,95 @@
     <div class="card">
       <h3>Cached Google Photos Albums</h3>
       <div id="albums-chips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+    </div>
+  </div>
+
+  <!-- ALBUM ORGANIZER TAB -->
+  <div id="tab-organizer" class="pane">
+    <div class="toolbar">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h3 style="margin:0;">Phone-Upload Album Organizer</h3>
+        <span id="org-worker-pill" class="pill stopped">● checking...</span>
+        <span id="org-budget-lbl" class="metric-sub">Budget: --</span>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="small" onclick="orgAction('scan')">Scan Local Media</button>
+        <button class="small" onclick="orgAction('scan_history')">Index JXR History</button>
+        <button class="small blue" onclick="orgAction('run_once', {dry_run:true})">Dry-Run 1 Item</button>
+        <button id="btn-org-pause" class="small warn" onclick="toggleOrgPause()">Pause</button>
+        <button class="small" onclick="loadOrganizer()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:14px;">
+      <div class="card"><h3>Waiting Sync / Cloud</h3><div class="metric-big" id="org-c-wait">0 / 0</div><div class="metric-sub" id="org-c-retry">Retry: 0</div></div>
+      <div class="card"><h3>Verified &amp; Organized</h3><div class="metric-big" id="org-c-ok">0</div><div class="metric-sub" id="org-c-pend">Album pending: 0</div></div>
+      <div class="card"><h3>Inboxes (Review)</h3><div class="metric-big" id="org-c-inb">0</div><div class="metric-sub">Conflicts · Titles · Albums</div></div>
+      <div class="card"><h3>Historical Backlog</h3><div class="metric-big" id="org-c-hist">0</div><div class="metric-sub">Indexed from JXR archives</div></div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: minmax(260px, 1fr) minmax(420px, 2fr); gap:14px; margin-bottom:14px;">
+      <div class="card">
+        <h3>New Title Inbox (AI / Unknown)</h3>
+        <div id="org-titles-box" class="feed-box" style="max-height:280px; padding:8px;"><span class="metric-sub">No pending titles.</span></div>
+      </div>
+      <div class="card">
+        <h3>Conflict &amp; Album Inbox</h3>
+        <div id="org-conflicts-box" class="feed-box" style="max-height:280px; padding:8px;"><span class="metric-sub">No conflicts or pending albums.</span></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="toolbar" style="margin-bottom:8px;">
+        <h3 style="margin:0;">Folder → Album Mapping &amp; Rules</h3>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label class="metric-sub">Grace (h): <input type="number" id="org-s-grace" step="0.5" min="0" style="width:62px; padding:3px 6px;"></label>
+          <label class="metric-sub">Daily Budget: <input type="number" id="org-s-budget" min="1" style="width:70px; padding:3px 6px;"></label>
+          <label class="tgl small"><input type="checkbox" id="org-s-autocreate"> Auto-Create Albums</label>
+          <label class="tgl small"><input type="checkbox" id="org-s-dryrun"> Dry-Run</label>
+          <button class="small primary" onclick="orgSaveSettings()">Save Settings</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto; max-height:220px;">
+        <table id="tbl-org-folders">
+          <thead><tr><th>Local Folder</th><th>Target Album</th><th>Items (Verified / Pending)</th><th>Override Mapping</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="toolbar" style="margin-bottom:8px;">
+        <h3 style="margin:0;">Verify &amp; Clean Local AVIF (Recycle Bin Only, JXR Untouched)</h3>
+        <div style="display:flex; gap:8px;">
+          <button class="small" onclick="orgCleanupPreview()">Preview Eligible AVIFs</button>
+          <button class="small danger" onclick="orgCleanupExecute()">Move Selected to Recycle Bin</button>
+        </div>
+      </div>
+      <div id="org-cleanup-box" class="metric-sub">Click "Preview Eligible AVIFs" to inspect verified files.</div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar" style="margin-bottom:8px;">
+        <h3 style="margin:0;">Organizer Queue</h3>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="org-folder-filter" onchange="loadOrganizer()" style="width:170px;"><option value="">All Folders</option></select>
+          <select id="org-state-filter" onchange="loadOrganizer()" style="width:190px;">
+          <option value="">All States</option>
+          <option value="WAITING_SYNC">WAITING_SYNC</option>
+          <option value="WAITING_CLOUD">WAITING_CLOUD</option>
+          <option value="NOT_FOUND_RETRY">NOT_FOUND_RETRY</option>
+          <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+          <option value="ALBUM_PENDING">ALBUM_PENDING</option>
+          <option value="VERIFIED">VERIFIED</option>
+          <option value="HISTORICAL_JXR_INDEXED">HISTORICAL_JXR_INDEXED</option>
+          <option value="UNSUPPORTED_VIDEO_HASH">UNSUPPORTED_VIDEO_HASH</option>
+          <option value="PAUSED_AUTH_OR_LIMIT">PAUSED_AUTH_OR_LIMIT</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto; max-height:300px;">
+        <table id="tbl-org-items"><thead><tr><th>File</th><th>Folder</th><th>Target Album</th><th>State</th><th>Sync</th><th>Retries</th><th>Kind</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
     </div>
   </div>
 
@@ -1124,6 +1214,7 @@ function switchTab(name) {
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   if (name === 'manual') populateManualGames();
   if (name === 'history') refreshHistView();
+  if (name === 'organizer') loadOrganizer();
   if (name === 'settings') {
     if (!cfgData) loadConfig();
     loadChanges();
@@ -1523,6 +1614,17 @@ function renderConfigForm() {
       cfgField('ui','backup_keep_count','Keep Last N Backups','num'),
       cfgField('','control_port','Daemon IPC Port','num'),
       cfgField('','dashboard_port','Dashboard UI Port','num'),
+    ]],
+    ['Album Organizer (Phone Uploads) & Gemini AI', [
+      cfgField('album_organizer','enabled','Enable Album Organizer','bool'),
+      cfgField('album_organizer','dry_run','Dry-Run Only (No Cloud Changes)','bool'),
+      cfgField('album_organizer','cleanup_enabled','Allow Verify & Clean AVIF (Recycle Bin)','bool'),
+      cfgField('album_organizer','grace_hours','Cloud Upload Grace Period (hours)','num'),
+      cfgField('album_organizer','historical_interval_sec','Historical Recovery Pace (sec)','num'),
+      cfgField('album_organizer','daily_budget','Daily Cloud Request Budget','num'),
+      cfgField('album_organizer','ai_daily_budget','Daily Gemini AI Budget','num'),
+      cfgField('album_organizer','gemini_model','Gemini Model'),
+      cfgField('album_organizer','gemini_api_key','Gemini API Key (AI Studio)'),
     ]]
   ];
   document.getElementById('cfg-sections-core').innerHTML = coreSections.map(([title, fields]) =>
@@ -1784,6 +1886,191 @@ async function retryFailed(fp) {
     toast(`Re-queued ${res.retried||0} failed file(s)`);
     setTimeout(() => { loadFailed(); pollStats(); }, 600);
   } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- ALBUM ORGANIZER ----------------
+let orgCleanupIds = [];
+let orgPaused = false;
+let orgCachedAlbums = [];
+let orgDryRun = true;
+
+async function loadOrganizer() {
+  try {
+    const stFilter = document.getElementById('org-state-filter')?.value || '';
+    const d = await api('/api/organizer/state?state=' + encodeURIComponent(stFilter));
+    const w = d.worker || {};
+    const c = d.counts || {};
+    const s = d.settings || {};
+    orgPaused = !!w.paused;
+    orgDryRun = d.dry_run !== false;
+    orgCachedAlbums = d.cached_albums || [];
+
+    const wp = document.getElementById('org-worker-pill');
+    wp.className = 'pill ' + (w.paused ? 'paused' : (w.running ? 'running' : 'stopped'));
+    wp.textContent = w.paused ? '⏸ PAUSED' : (w.running ? '● RUNNING' : '○ STOPPED');
+    document.getElementById('btn-org-pause').textContent = w.paused ? 'Resume' : 'Pause';
+    document.getElementById('org-budget-lbl').textContent = `Budget: ${w.budget_remaining ?? '--'} left · ${orgDryRun ? 'DRY-RUN' : 'LIVE'}`;
+
+    const gEl = document.getElementById('org-s-grace');
+    if (gEl && document.activeElement !== gEl) gEl.value = s.grace_hours ?? 2;
+    const bEl = document.getElementById('org-s-budget');
+    if (bEl && document.activeElement !== bEl) bEl.value = s.daily_budget ?? 200;
+    const aEl = document.getElementById('org-s-autocreate');
+    if (aEl) aEl.checked = !!s.auto_create_missing_albums;
+    const drEl = document.getElementById('org-s-dryrun');
+    if (drEl) drEl.checked = !!s.dry_run;
+
+    document.getElementById('org-c-wait').textContent = `${c.WAITING_SYNC||0} / ${c.WAITING_CLOUD||0}`;
+    document.getElementById('org-c-retry').textContent = `Retry: ${c.NOT_FOUND_RETRY||0}`;
+    document.getElementById('org-c-ok').textContent = String(c.VERIFIED||0);
+    document.getElementById('org-c-pend').textContent = `Album pending: ${c.ALBUM_PENDING||0}`;
+    document.getElementById('org-c-inb').textContent = String((c.open_conflicts||0) + (c.pending_titles||0) + (c.pending_albums||0));
+    document.getElementById('org-c-hist').textContent = String(c.HISTORICAL_JXR_INDEXED||c.historical_backlog||0);
+
+    const albOpts = orgCachedAlbums.map(a =>
+      `<option value="${esc(a.name)}">${esc(a.name)} (${esc(a.masked_id)})</option>`
+    ).join('');
+
+    const ftb = document.querySelector('#tbl-org-folders tbody');
+    if (ftb) {
+      ftb.innerHTML = (d.folder_mappings||[]).map((f, idx) => {
+        const hasAlb = !!(f.target_album_id && !f.target_album_id.startsWith('••••'));
+        const badge = hasAlb
+          ? `<span style="color:var(--green)">${esc(f.target_album_name)}</span>`
+          : `<span style="color:var(--amber)">Needs Album</span>`;
+        return `<tr>
+          <td><b>${esc(f.folder_name)}</b></td>
+          <td>${badge}</td>
+          <td>${f.total} (${f.verified||0} ok / ${f.pending||0} pending)</td>
+          <td style="white-space:nowrap;">
+            <select id="org-fmap-${idx}" style="width:170px; padding:2px 4px;"><option value="">Pick album...</option>${albOpts}</select>
+            <button class="small blue" onclick="orgMapFolder('${esc(f.folder_name)}', document.getElementById('org-fmap-${idx}').value, null)">Map</button>
+          </td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="4" class="metric-sub">No folders discovered yet. Click Scan Local Media.</td></tr>';
+    }
+
+    const folderFilter = document.getElementById('org-folder-filter');
+    const selectedFolder = folderFilter ? folderFilter.value : '';
+    if (folderFilter) {
+      const fnames = (d.folder_mappings||[]).map(f => f.folder_name);
+      folderFilter.innerHTML = '<option value="">All Folders</option>' + fnames.map(n =>
+        `<option value="${esc(n)}" ${n===selectedFolder?'selected':''}>${esc(n)}</option>`
+      ).join('');
+    }
+    const visibleItems = (d.items||[]).filter(it => !selectedFolder || it.folder_name === selectedFolder);
+    const tb = document.querySelector('#tbl-org-items tbody');
+    tb.innerHTML = visibleItems.map(it => {
+      const canCheck = !['VERIFIED', 'HISTORICAL_JXR_INDEXED', 'UNSUPPORTED_VIDEO_HASH'].includes(it.state);
+      return `<tr>
+        <td><b>${esc(it.file_name)}</b></td>
+        <td>${esc(it.folder_name)}</td>
+        <td>${esc(it.target_album_name||'--')}</td>
+        <td><code>${esc(it.state)}</code></td>
+        <td>${it.syncthing_delivered ? 'Delivered' : 'Pending'}</td>
+        <td>${it.retry_count||0}</td>
+        <td>${esc(it.source_kind)}</td>
+        <td>${canCheck ? `<button class="small blue" onclick="orgCheckNow(${it.id})">Check Now</button>` : ''}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="8" class="metric-sub">No matching items. Click Scan Local Media or clear filters.</td></tr>';
+
+    const tbox = document.getElementById('org-titles-box');
+    tbox.innerHTML = (d.titles||[]).map(t => `
+      <div style="display:flex; flex-direction:column; gap:6px; padding:10px 12px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; background:rgba(255,255,255,.02);">
+        <div><b>${esc(t.raw_title)}</b> → <span style="color:var(--green)">${esc(t.suggested_folder)}</span> <span class="metric-sub">(${esc(t.reason)})</span></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="small primary" style="white-space:nowrap;" onclick="orgDecideTitle('${esc(t.norm_title)}','approved','${esc(t.suggested_folder)}')">Approve</button>
+          <button class="small" style="white-space:nowrap;" onclick="orgDecideTitle('${esc(t.norm_title)}','keep_raw','')">Keep Raw</button>
+        </div>
+      </div>`).join('') || '<span class="metric-sub">No pending AI title suggestions.</span>';
+
+    const cbox = document.getElementById('org-conflicts-box');
+    const ch = (d.conflicts||[]).map(cf => `
+      <div style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; background:rgba(255,255,255,.02);">
+        <div><b>Conflict: ${esc(cf.file_name)}</b> <span class="metric-sub">(${(cf.candidates||[]).length} match(es))</span></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          ${(cf.candidates||[]).slice(0,4).map(m => `<button class="small blue" style="white-space:nowrap;" onclick="orgResolveConflict(${cf.id},'${esc(m.media_key)}','resolved')">Pick ${esc(m.file_name||m.media_key.slice(0,8))}</button>`).join('')}
+          <button class="small" style="white-space:nowrap;" onclick="orgResolveConflict(${cf.id},'','ignored')">Ignore</button>
+        </div>
+      </div>`).join('');
+    const ah = (d.albums||[]).map(al => `
+      <div style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; background:rgba(255,255,255,.02);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span>New Album Needed: <b>${esc(al.suggested_album_name)}</b></span>
+          <span class="metric-sub">folder: ${esc(al.local_folder)}</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="small primary" style="white-space:nowrap;" onclick="orgCreateAlbum(${al.id}, '${esc(al.suggested_album_name)}')">Create &quot;${esc(al.suggested_album_name)}&quot; Album</button>
+          <select id="org-imap-${al.id}" style="min-width:190px; flex:1; max-width:260px; padding:4px 6px;"><option value="">Map to Existing...</option>${albOpts}</select>
+          <button class="small blue" style="white-space:nowrap;" onclick="orgMapFolder('${esc(al.local_folder)}', document.getElementById('org-imap-${al.id}').value, ${al.id})">Map</button>
+          <button class="small" style="white-space:nowrap;" onclick="orgAction('resolve_album',{inbox_id:${al.id},status:'rejected'})">Dismiss</button>
+        </div>
+      </div>`).join('');
+    cbox.innerHTML = (ch + ah) || '<span class="metric-sub">No open conflicts or album prompts.</span>';
+  } catch (e) { toast(e.message, true); }
+}
+
+async function orgSaveSettings() {
+  const payload = {
+    grace_hours: Math.max(0, Number(document.getElementById('org-s-grace').value || 0)),
+    daily_budget: Math.max(1, Number(document.getElementById('org-s-budget').value || 200)),
+    auto_create_missing_albums: !!document.getElementById('org-s-autocreate').checked,
+    dry_run: !!document.getElementById('org-s-dryrun').checked,
+  };
+  await orgAction('save_settings', payload);
+}
+function orgCheckNow(item_id) { orgAction('check_now', {item_id, dry_run: orgDryRun}); }
+function orgCreateAlbum(inbox_id, album_name) { orgAction('create_album', {inbox_id, album_name}); }
+function orgMapFolder(local_folder, album_name, inbox_id) {
+  if (!album_name) { toast('Pick an existing album from the dropdown first', true); return; }
+  orgAction('map_album', {local_folder, album_name, inbox_id});
+}
+
+async function orgAction(action, extra={}) {
+  try {
+    const res = await api('/api/organizer/action', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action, ...extra}) });
+    if (res && res.ok === false) {
+      toast(res.error || `Organizer ${action} failed`, true);
+    } else {
+      toast(`Organizer ${action}: ${res.discovered ?? res.indexed ?? res.state ?? res.action ?? 'OK'}`);
+    }
+    loadOrganizer();
+  } catch (e) { toast(e.message || 'Organizer request failed', true); }
+}
+function toggleOrgPause() { orgAction(orgPaused ? 'resume' : 'pause'); }
+function orgDecideTitle(norm_title, decision, folder) { orgAction('decide_title', {norm_title, decision, folder}); }
+function orgResolveConflict(conflict_id, media_key, status) { orgAction('resolve_conflict', {conflict_id, media_key, status}); }
+
+async function orgCleanupPreview() {
+  try {
+    const res = await api('/api/organizer/action', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'cleanup_preview'}) });
+    orgCleanupIds = (res.items||[]).map(x => x.id);
+    document.getElementById('org-cleanup-box').innerHTML = res.count
+      ? `<b>${res.count}</b> verified AVIF(s) (${esc(res.total_str)}) eligible for Recycle Bin.<div class="sample-list">${(res.items||[]).slice(0,8).map(x => esc(x.local_path)).join('<br>')}</div>`
+      : 'No verified AVIF files eligible for cleanup.';
+  } catch (e) { toast(e.message, true); }
+}
+
+async function orgCleanupExecute() {
+  if (!orgCleanupIds.length) { toast('Run Preview Eligible AVIFs first', true); return; }
+  showModal('Confirm Verified AVIF Recycle Bin Cleanup',
+    `<p>Move <b>${orgCleanupIds.length}</b> verified <code>.avif</code> file(s) to the Windows Recycle Bin? JXR archives are untouched.</p>`,
+    [
+      { label: 'Cancel', onClick: closeModal },
+      { label: 'Move to Recycle Bin', cls: 'danger', onClick: async () => {
+        closeModal();
+        try {
+          const res = await api('/api/organizer/action', { method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({action:'cleanup_execute', item_ids: orgCleanupIds, dry_run: false}) });
+          toast(`Recycled ${res.recycled||0} AVIF(s)`);
+          orgCleanupPreview();
+          loadOrganizer();
+        } catch (e) { toast(e.message, true); }
+      }}
+    ]
+  );
 }
 
 // ---------------- BACKUPS & RESTORE ----------------
