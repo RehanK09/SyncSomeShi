@@ -1,0 +1,52 @@
+{
+  "syncthing": {
+    "enabled": true,
+    "exe": "%LOCALAPPDATA%\\Programs\\Syncthing\\syncthing.exe",
+    "home": "",
+    "extra_args": [
+      "--no-browser",
+      "--no-restart"
+    ],
+    "keep_alive": false
+  },
+  "converter": {
+    "enabled": true,
+    "exe": "JxrTools\\jxr_to_avif.exe",
+    "args": [],
+    "workers": 2,
+    "low_priority": true,
+    "settle_seconds": 3.0
+  },
+  "ghost_mode": {
+    "enabled": true,
+    "max_cpu_percent": 85.0,
+    "cooldown_seconds": 20.0
+  },
+  "png_cleanup": {
+    "enabled": false,
+    "mode": "recycle",
+    "undo_buffer_days": 7
+  },
+  "excluded_folders": [],
+  "gshots": {
+    "enabled": true,
+    "root": "%USERPROFILE%\\Videos\\Captures",
+    "sort": true,
+    "sort_extensions": [
+      ".jxr",
+      ".png"
+    ],
+    "avif_root": ""
+  },
+  "nvidia": {
+    "enabled": true,
+    "root": "%USERPROFILE%\\Videos\\NVIDIA",
+    "avif_root": ""
+  },
+  "scan_existing_on_start": true,
+  "start_on_launch": false,
+  "notifications": true,
+  "pause_when_running": [],
+  "wifi_ssid": "MyPhoneHotspot",
+  "control_port": 48731
+}

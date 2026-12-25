@@ -1,0 +1,36 @@
+# Secrets, Credentials & Personal Configs
+config.json
+routes.json
+*.config
+gotohp.config
+*token*
+*secret*
+*.bak
+
+# Databases, Logs, State & Runtime Data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.log.*
+state.json
+stats.json
+undo_log.json
+config_changes.json
+_manual_stage/
+
+# Personal Notes & Scratch
+.txt
+*.local.*
+
+# Python Cache & Virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Large External Binaries (place jxr_to_avif.exe etc. in JxrTools/ locally)
+JxrTools/*.exe
+JxrTools/JxR2UHdr/*.exe
+JxrTools/JxR2UHdr/*.dll

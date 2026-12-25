@@ -1,0 +1,37 @@
+{
+  "_readme": [
+    "Copy to routes.json and customize your folder routing rules.",
+    "patterns: Group matching window/tab titles into one folder.",
+    "gshots: key = game/app prefix before timestamp; jxr_dir / avif_dir optional.",
+    "nvidia: key = subfolder under NVIDIA root; avif_dir optional.",
+    "google_photos_routes: source_folder -> target album_id."
+  ],
+  "patterns": [
+    {
+      "enabled": true,
+      "contains": "Firefox Developer Edition",
+      "folder": "Firefox Developer Edition"
+    },
+    {
+      "enabled": true,
+      "contains": "Google Chrome",
+      "folder": "Google Chrome"
+    },
+    {
+      "enabled": true,
+      "contains": "Minecraft",
+      "folder": "Minecraft"
+    }
+  ],
+  "gshots": {
+    "Minecraft": {
+      "jxr_dir": "",
+      "avif_dir": ""
+    }
+  },
+  "nvidia": {
+    ".": {
+      "avif_dir": ""
+    }
+  }
+}
